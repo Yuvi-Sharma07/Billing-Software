@@ -1,0 +1,112 @@
+// This is your Prisma schema file,
+// learn more about it in the docs: https://pris.ly/d/prisma-schema
+
+// Get a free hosted Postgres database in seconds: `npx create-db`
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "sqlite"
+  url      = env("DATABASE_URL")
+}
+
+model Client {
+  id        Int       @id @default(autoincrement())
+  clientCode String   @unique
+  name      String
+  address   String?
+  phone     String?
+  email     String?
+  createdAt DateTime  @default(now())
+  updatedAt DateTime  @updatedAt
+  
+  pickups   Pickup[]
+  invoices  Invoice[]
+  payments  Payment[]
+  rates     RateSlab[]
+}
+
+model RateSlab {
+  id         Int      @id @default(autoincrement())
+  clientId   Int
+  client     Client   @relation(fields: [clientId], references: [id], onDelete: Cascade)
+  state      String
+  minWeight  Float    @default(0)
+  maxWeight  Float    @default(0)
+  pricePerKg Float    @default(0)
+  isFlatRate Boolean  @default(false)
+  flatPrice  Float?
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @updatedAt
+}
+
+model Pickup {
+  id               Int          @id @default(autoincrement())
+  date             DateTime     @default(now())
+  clientId         Int
+  client           Client       @relation(fields: [clientId], references: [id], onDelete: Cascade)
+  cNoteNumber      String       @unique
+  destinationState String
+  destinationCity  String
+  pcs              Int
+  weight           Float
+  amount           Float
+  createdAt        DateTime     @default(now())
+  updatedAt        DateTime     @updatedAt
+  
+  invoiceItem      InvoiceItem?
+}
+
+model Invoice {
+  id            Int           @id @default(autoincrement())
+  invoiceNumber String        @unique
+  date          DateTime      @default(now())
+  clientId      Int
+  client        Client        @relation(fields: [clientId], references: [id], onDelete: Cascade)
+  subtotal      Float
+  tax           Float
+  grandTotal    Float
+  createdAt     DateTime      @default(now())
+  updatedAt     DateTime      @updatedAt
+  
+  items         InvoiceItem[]
+  payments      Payment[]
+}
+
+model InvoiceItem {
+  id        Int     @id @default(autoincrement())
+  invoiceId Int
+  invoice   Invoice @relation(fields: [invoiceId], references: [id], onDelete: Cascade)
+  pickupId  Int     @unique
+  pickup    Pickup  @relation(fields: [pickupId], references: [id], onDelete: Cascade)
+}
+
+model Payment {
+  id        Int      @id @default(autoincrement())
+  clientId  Int
+  client    Client   @relation(fields: [clientId], references: [id], onDelete: Cascade)
+  invoiceId Int?
+  invoice   Invoice? @relation(fields: [invoiceId], references: [id], onDelete: Cascade)
+  amount    Float
+  mode      String   // Cash, Cheque, Online
+  date      DateTime @default(now())
+  createdAt DateTime @default(now())
+}
+
+model CNote {
+  id        Int      @id @default(autoincrement())
+  number    String   @unique
+  status    String   @default("Available") // Available, Used, Void
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+}
+
+model Settings {
+  id          Int      @id @default(autoincrement())
+  companyName String   @default("Trade World Courier")
+  address     String?
+  taxRate     Float    @default(0)
+  updatedAt   DateTime @updatedAt
+}
