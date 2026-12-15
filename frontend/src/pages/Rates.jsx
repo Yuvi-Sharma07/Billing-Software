@@ -1,9 +1,8 @@
-import { useState, useEffect } from 'react';
-import axios from 'axios';
+import { useState, useEffect, useCallback } from 'react';
 import { Plus, Trash2 } from 'lucide-react';
-import { Country, State } from 'country-state-city';
+import { api, showError, INDIA_STATES, isIndia } from '../lib/api';
 
-const API_URL = 'http://localhost:5000/api';
+const EMPTY_FORM = { clientId: '', state: '', minWeight: '0', maxWeight: '0', pricePerKg: '0', isFlatRate: false, flatPrice: '0' };
 
 export default function Rates() {
   const [rates, setRates] = useState([]);
@@ -11,66 +10,81 @@ export default function Rates() {
   const [selectedFilterClient, setSelectedFilterClient] = useState('');
   const [showModal, setShowModal] = useState(false);
   const [editingId, setEditingId] = useState(null);
-  
+
   const [selectedCountry, setSelectedCountry] = useState('India');
-  const isIndia = selectedCountry.toLowerCase().trim() === 'india';
-  const availableStates = isIndia ? State.getStatesOfCountry('IN') : [];
   const [selectedStateCode, setSelectedStateCode] = useState('');
-  
-  const [formData, setFormData] = useState({ clientId: '', state: '', minWeight: 0, maxWeight: 0, pricePerKg: 0, isFlatRate: false, flatPrice: 0 });
+  const countryIsIndia = isIndia(selectedCountry);
+
+  const [formData, setFormData] = useState(EMPTY_FORM);
+
+  const fetchRates = useCallback(() => {
+    return api.get('/rates')
+      .then(res => setRates(res.data))
+      .catch(err => showError(err, 'Could not load rates.'));
+  }, []);
 
   useEffect(() => {
     fetchRates();
-    axios.get(`${API_URL}/clients`).then(res => setClients(res.data));
-  }, []);
+    api.get('/clients')
+      .then(res => setClients(res.data))
+      .catch(err => showError(err, 'Could not load clients.'));
+  }, [fetchRates]);
 
-  const fetchRates = () => axios.get(`${API_URL}/rates`).then(res => setRates(res.data));
+  const resetForm = () => {
+    setEditingId(null);
+    setFormData(EMPTY_FORM);
+    setSelectedCountry('India');
+    setSelectedStateCode('');
+  };
+
+  const closeModal = () => {
+    setShowModal(false);
+    resetForm();
+  };
 
   const handleSubmit = (e) => {
     e.preventDefault();
     if (!formData.clientId) return alert('Please select a client');
-    
-    const request = editingId 
-      ? axios.put(`${API_URL}/rates/${editingId}`, formData)
-      : axios.post(`${API_URL}/rates`, formData);
+
+    const request = editingId
+      ? api.put(`/rates/${editingId}`, formData)
+      : api.post('/rates', formData);
 
     request.then(() => {
-      setShowModal(false);
-      setEditingId(null);
-      setFormData({ clientId: '', state: '', minWeight: 0, maxWeight: 0, pricePerKg: 0, isFlatRate: false, flatPrice: 0 });
-      setSelectedCountry('India');
-      setSelectedStateCode('');
+      closeModal();
       fetchRates();
-    });
+    }).catch(err => showError(err, 'Could not save the rate slab.'));
   };
 
   const handleEdit = (rate) => {
     setFormData({
-      clientId: rate.clientId,
+      clientId: String(rate.clientId),
       state: rate.state,
-      minWeight: rate.minWeight,
-      maxWeight: rate.maxWeight,
-      pricePerKg: rate.pricePerKg,
+      minWeight: String(rate.minWeight),
+      maxWeight: String(rate.maxWeight),
+      pricePerKg: String(rate.pricePerKg),
       isFlatRate: rate.isFlatRate,
-      flatPrice: rate.flatPrice
+      flatPrice: String(rate.flatPrice ?? 0)
     });
     setEditingId(rate.id);
-    
-    // Guess country/state logic based on names (simplified for edit)
-    if (availableStates.some(s => s.name === rate.state)) {
+
+    const indianState = INDIA_STATES.find(s => s.name === rate.state);
+    if (indianState) {
       setSelectedCountry('India');
-      setSelectedStateCode(availableStates.find(s => s.name === rate.state).isoCode);
+      setSelectedStateCode(indianState.isoCode);
     } else {
-      setSelectedCountry('Other'); // Force manual input mode
+      setSelectedCountry('Other'); // Manual input mode
       setSelectedStateCode('');
     }
-    
+
     setShowModal(true);
   };
 
   const deleteRate = (id) => {
     if (confirm('Delete this rate slab?')) {
-      axios.delete(`${API_URL}/rates/${id}`).then(() => fetchRates());
+      api.delete(`/rates/${id}`)
+        .then(() => fetchRates())
+        .catch(err => showError(err, 'Could not delete the rate slab.'));
     }
   };
 
@@ -79,7 +93,7 @@ export default function Rates() {
       <div className="flex justify-between items-center">
         <h1 className="text-2xl font-bold text-gray-900">Rate Management</h1>
         <div className="flex items-center gap-4">
-          <select 
+          <select
             className="px-3 py-2 border border-gray-200 rounded-lg text-sm bg-white min-w-[200px]"
             value={selectedFilterClient}
             onChange={(e) => setSelectedFilterClient(e.target.value)}
@@ -88,10 +102,7 @@ export default function Rates() {
             {clients.map(c => <option key={c.id} value={c.id}>{c.name}</option>)}
           </select>
           <button onClick={() => {
-            setEditingId(null);
-            setFormData({ clientId: '', state: '', minWeight: 0, maxWeight: 0, pricePerKg: 0, isFlatRate: false, flatPrice: 0 });
-            setSelectedCountry('India');
-            setSelectedStateCode('');
+            resetForm();
             setShowModal(true);
           }} className="flex items-center gap-2 bg-blue-600 hover:bg-blue-700 text-white px-4 py-2 rounded-lg text-sm font-medium transition-colors shadow-sm">
             <Plus className="w-4 h-4" /> Add Rate Slab
@@ -130,13 +141,15 @@ export default function Rates() {
                   <td className="px-6 py-4 font-medium text-gray-900">
                     ₹{rate.isFlatRate ? rate.flatPrice : rate.pricePerKg} {rate.isFlatRate ? '' : '/ kg'}
                   </td>
-                  <td className="px-6 py-4 text-right flex justify-end gap-2">
-                    <button onClick={() => handleEdit(rate)} className="text-blue-500 hover:text-blue-700 p-2 hover:bg-blue-50 rounded-lg transition-colors">
-                      <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M17 3a2.828 2.828 0 1 1 4 4L7.5 20.5 2 22l1.5-5.5L17 3z"></path></svg>
-                    </button>
-                    <button onClick={() => deleteRate(rate.id)} className="text-red-500 hover:text-red-700 p-2 hover:bg-red-50 rounded-lg transition-colors">
-                      <Trash2 className="w-4 h-4" />
-                    </button>
+                  <td className="px-6 py-4">
+                    <div className="flex justify-end gap-2">
+                      <button onClick={() => handleEdit(rate)} title="Edit" className="text-blue-500 hover:text-blue-700 p-2 hover:bg-blue-50 rounded-lg transition-colors">
+                        <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M17 3a2.828 2.828 0 1 1 4 4L7.5 20.5 2 22l1.5-5.5L17 3z"></path></svg>
+                      </button>
+                      <button onClick={() => deleteRate(rate.id)} title="Delete" className="text-red-500 hover:text-red-700 p-2 hover:bg-red-50 rounded-lg transition-colors">
+                        <Trash2 className="w-4 h-4" />
+                      </button>
+                    </div>
                   </td>
                 </tr>
               ))}
@@ -168,15 +181,15 @@ export default function Rates() {
                 </div>
                 <div>
                   <label className="block text-sm font-medium text-gray-700 mb-1">State / Region *</label>
-                  {isIndia ? (
+                  {countryIsIndia ? (
                     <select required className="w-full px-3 py-2 border rounded-lg" value={selectedStateCode} onChange={e => {
                       const code = e.target.value;
                       setSelectedStateCode(code);
-                      const stateObj = availableStates.find(s => s.isoCode === code);
+                      const stateObj = INDIA_STATES.find(s => s.isoCode === code);
                       setFormData(prev => ({ ...prev, state: stateObj ? stateObj.name : '' }));
                     }}>
                       <option value="">Select State...</option>
-                      {availableStates.map(s => <option key={s.isoCode} value={s.isoCode}>{s.name}</option>)}
+                      {INDIA_STATES.map(s => <option key={s.isoCode} value={s.isoCode}>{s.name}</option>)}
                     </select>
                   ) : (
                     <input required type="text" className="w-full px-3 py-2 border rounded-lg" value={formData.state} onChange={e => setFormData({...formData, state: e.target.value})} />
@@ -193,27 +206,27 @@ export default function Rates() {
                   <div className="grid grid-cols-2 gap-4">
                     <div>
                       <label className="block text-sm font-medium text-gray-700 mb-1">Min Wt (kg)</label>
-                      <input type="number" step="0.1" className="w-full px-3 py-2 border rounded-lg" value={formData.minWeight} onChange={e => setFormData({...formData, minWeight: parseFloat(e.target.value)})} />
+                      <input type="number" step="0.01" min="0" required className="w-full px-3 py-2 border rounded-lg" value={formData.minWeight} onChange={e => setFormData({...formData, minWeight: e.target.value})} />
                     </div>
                     <div>
                       <label className="block text-sm font-medium text-gray-700 mb-1">Max Wt (kg)</label>
-                      <input type="number" step="0.1" className="w-full px-3 py-2 border rounded-lg" value={formData.maxWeight} onChange={e => setFormData({...formData, maxWeight: parseFloat(e.target.value)})} />
+                      <input type="number" step="0.01" min={formData.minWeight || 0} required className="w-full px-3 py-2 border rounded-lg" value={formData.maxWeight} onChange={e => setFormData({...formData, maxWeight: e.target.value})} />
                     </div>
                   </div>
                   <div>
                     <label className="block text-sm font-medium text-gray-700 mb-1">Price per KG (₹)</label>
-                    <input type="number" className="w-full px-3 py-2 border rounded-lg" value={formData.pricePerKg} onChange={e => setFormData({...formData, pricePerKg: parseFloat(e.target.value)})} />
+                    <input type="number" step="0.01" min="0" required className="w-full px-3 py-2 border rounded-lg" value={formData.pricePerKg} onChange={e => setFormData({...formData, pricePerKg: e.target.value})} />
                   </div>
                 </>
               ) : (
                 <div>
                   <label className="block text-sm font-medium text-gray-700 mb-1">Flat Price (₹)</label>
-                  <input type="number" className="w-full px-3 py-2 border rounded-lg" value={formData.flatPrice} onChange={e => setFormData({...formData, flatPrice: parseFloat(e.target.value)})} />
+                  <input type="number" step="0.01" min="0" required className="w-full px-3 py-2 border rounded-lg" value={formData.flatPrice} onChange={e => setFormData({...formData, flatPrice: e.target.value})} />
                 </div>
               )}
 
               <div className="pt-4 flex justify-end gap-3">
-                <button type="button" onClick={() => setShowModal(false)} className="px-4 py-2 text-sm font-medium text-gray-600 hover:bg-gray-100 rounded-lg">Cancel</button>
+                <button type="button" onClick={closeModal} className="px-4 py-2 text-sm font-medium text-gray-600 hover:bg-gray-100 rounded-lg">Cancel</button>
                 <button type="submit" className="px-4 py-2 text-sm text-white bg-blue-600 hover:bg-blue-700 rounded-lg">Save Rate</button>
               </div>
             </form>

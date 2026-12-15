@@ -1,8 +1,6 @@
-import { useState, useEffect } from 'react';
-import axios from 'axios';
+import { useState, useEffect, useCallback } from 'react';
 import { Plus } from 'lucide-react';
-
-const API_URL = 'http://localhost:5000/api';
+import { api, showError, todayISO, formatDay } from '../lib/api';
 
 export default function Payments() {
   const [payments, setPayments] = useState([]);
@@ -14,31 +12,32 @@ export default function Payments() {
     invoiceId: '',
     amount: '',
     mode: 'Cash',
-    date: new Date().toISOString().split('T')[0]
+    date: todayISO()
   });
+
+  const fetchData = useCallback(() => {
+    return Promise.all([
+      api.get('/payments'),
+      api.get('/clients'),
+      api.get('/invoices')
+    ]).then(([pRes, cRes, iRes]) => {
+      setPayments(pRes.data);
+      setClients(cRes.data);
+      setInvoices(iRes.data);
+    }).catch(err => showError(err, 'Could not load payments.'));
+  }, []);
 
   useEffect(() => {
     fetchData();
-  }, []);
-
-  const fetchData = async () => {
-    const [pRes, cRes, iRes] = await Promise.all([
-      axios.get(`${API_URL}/payments`),
-      axios.get(`${API_URL}/clients`),
-      axios.get(`${API_URL}/invoices`)
-    ]);
-    setPayments(pRes.data);
-    setClients(cRes.data);
-    setInvoices(iRes.data);
-  };
+  }, [fetchData]);
 
   const handleSubmit = (e) => {
     e.preventDefault();
-    axios.post(`${API_URL}/payments`, formData).then(() => {
+    api.post('/payments', formData).then(() => {
       setShowModal(false);
-      setFormData({ ...formData, amount: '', invoiceId: '' });
+      setFormData(prev => ({ ...prev, amount: '', invoiceId: '' }));
       fetchData();
-    });
+    }).catch(err => showError(err, 'Could not save the payment.'));
   };
 
   return (
@@ -65,8 +64,8 @@ export default function Payments() {
             <tbody className="divide-y divide-gray-100">
               {payments.map((p) => (
                 <tr key={p.id} className="hover:bg-gray-50/50">
-                  <td className="px-6 py-4">{new Date(p.date).toLocaleDateString()}</td>
-                  <td className="px-6 py-4 font-medium text-gray-900">{p.client.name}</td>
+                  <td className="px-6 py-4">{formatDay(p.date)}</td>
+                  <td className="px-6 py-4 font-medium text-gray-900">{p.client?.name}</td>
                   <td className="px-6 py-4 text-gray-500">{p.invoice ? p.invoice.invoiceNumber : 'Advance / General'}</td>
                   <td className="px-6 py-4">
                     <span className="px-2 py-1 bg-gray-100 rounded text-xs">{p.mode}</span>
@@ -103,7 +102,7 @@ export default function Payments() {
                 <select className="w-full px-3 py-2 border rounded-lg" value={formData.invoiceId} onChange={e => {
                   const invId = e.target.value;
                   const inv = invoices.find(i => i.id.toString() === invId);
-                  setFormData({...formData, invoiceId: invId, amount: inv ? inv.grandTotal : formData.amount})
+                  setFormData({...formData, invoiceId: invId, amount: inv ? String(inv.grandTotal) : formData.amount})
                 }}>
                   <option value="">None (Advance / Account Payment)</option>
                   {invoices.filter(i => i.clientId === parseInt(formData.clientId)).map(i => (
@@ -115,7 +114,7 @@ export default function Payments() {
               <div className="grid grid-cols-2 gap-4">
                 <div>
                   <label className="block text-sm font-medium text-gray-700 mb-1">Amount (₹) *</label>
-                  <input type="number" step="0.01" required className="w-full px-3 py-2 border rounded-lg" value={formData.amount} onChange={e => setFormData({...formData, amount: e.target.value})} />
+                  <input type="number" step="0.01" min="0.01" required className="w-full px-3 py-2 border rounded-lg" value={formData.amount} onChange={e => setFormData({...formData, amount: e.target.value})} />
                 </div>
                 <div>
                   <label className="block text-sm font-medium text-gray-700 mb-1">Mode</label>

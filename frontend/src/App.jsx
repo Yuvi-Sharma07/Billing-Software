@@ -1,13 +1,15 @@
+import { lazy } from 'react';
 import { BrowserRouter as Router, Routes, Route } from 'react-router-dom';
 import Layout from './components/Layout';
-import Dashboard from './pages/Dashboard';
-import Clients from './pages/Clients';
-import Rates from './pages/Rates';
-import Pickups from './pages/Pickups';
-import Invoices from './pages/Invoices';
-import InvoiceDetail from './pages/InvoiceDetail';
-import Payments from './pages/Payments';
-import Settings from './pages/Settings';
+
+const Dashboard = lazy(() => import('./pages/Dashboard'));
+const Clients = lazy(() => import('./pages/Clients'));
+const Rates = lazy(() => import('./pages/Rates'));
+const Pickups = lazy(() => import('./pages/Pickups'));
+const Invoices = lazy(() => import('./pages/Invoices'));
+const InvoiceDetail = lazy(() => import('./pages/InvoiceDetail'));
+const Payments = lazy(() => import('./pages/Payments'));
+const Settings = lazy(() => import('./pages/Settings'));
 
 function App() {
   return (

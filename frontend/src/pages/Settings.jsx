@@ -1,29 +1,33 @@
 import { useState, useEffect } from 'react';
-import axios from 'axios';
 import { Save } from 'lucide-react';
-
-const API_URL = 'http://localhost:5000/api';
+import { api, showError } from '../lib/api';
 
 export default function Settings() {
   const [settings, setSettings] = useState({
     companyName: '',
     address: '',
-    taxRate: 18
+    taxRate: '18'
   });
   const [message, setMessage] = useState('');
 
   useEffect(() => {
-    axios.get(`${API_URL}/settings`).then(res => {
-      if(res.data) setSettings(res.data);
-    });
+    api.get('/settings').then(res => {
+      if (res.data) {
+        setSettings({
+          companyName: res.data.companyName ?? '',
+          address: res.data.address ?? '',
+          taxRate: String(res.data.taxRate ?? 18)
+        });
+      }
+    }).catch(err => showError(err, 'Could not load settings.'));
   }, []);
 
   const handleSubmit = (e) => {
     e.preventDefault();
-    axios.put(`${API_URL}/settings`, settings).then(() => {
+    api.put('/settings', settings).then(() => {
       setMessage('Settings saved successfully!');
       setTimeout(() => setMessage(''), 3000);
-    });
+    }).catch(err => showError(err, 'Could not save settings.'));
   };
 
   return (
@@ -58,13 +62,15 @@ export default function Settings() {
           </div>
 
           <div>
-            <label className="block text-sm font-medium text-gray-700 mb-1">Default Tax Rate (%)</label>
+            <label className="block text-sm font-medium text-gray-700 mb-1">Default Tax Rate (%) (used for new invoices)</label>
             <input 
               type="number" 
-              step="0.1" 
+              step="0.01" 
+              min="0"
+              required
               className="w-32 px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500" 
               value={settings.taxRate} 
-              onChange={e => setSettings({...settings, taxRate: parseFloat(e.target.value)})} 
+              onChange={e => setSettings({...settings, taxRate: e.target.value})} 
             />
           </div>
 

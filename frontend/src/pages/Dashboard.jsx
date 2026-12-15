@@ -1,9 +1,7 @@
 import { useEffect, useState } from 'react';
-import axios from 'axios';
 import { IndianRupee, Users, Package, CreditCard } from 'lucide-react';
 import { Link } from 'react-router-dom';
-
-const API_URL = 'http://localhost:5000/api';
+import { api, errorMessage, formatDay } from '../lib/api';
 
 export default function Dashboard() {
   const [data, setData] = useState({
@@ -14,18 +12,19 @@ export default function Dashboard() {
     recentActivity: []
   });
   const [loading, setLoading] = useState(true);
+  const [error, setError] = useState('');
 
   useEffect(() => {
-    axios.get(`${API_URL}/dashboard`).then(res => {
+    api.get('/dashboard').then(res => {
       setData(res.data);
-      setLoading(false);
     }).catch(err => {
       console.error(err);
-      setLoading(false);
-    });
+      setError(errorMessage(err, 'Could not load the dashboard.'));
+    }).finally(() => setLoading(false));
   }, []);
 
   if (loading) return <div className="p-8 text-center text-gray-500">Loading Dashboard...</div>;
+  if (error) return <div className="p-8 text-center text-red-600">{error}</div>;
 
   const stats = [
     { label: 'Total Revenue', value: `₹${data.revenue.toLocaleString()}`, icon: IndianRupee, color: 'bg-green-50 text-green-600' },
@@ -83,9 +82,9 @@ export default function Dashboard() {
               ) : (
                 data.recentActivity.map((pickup) => (
                   <tr key={pickup.id} className="hover:bg-gray-50/50 transition-colors">
-                    <td className="px-6 py-4">{new Date(pickup.date).toLocaleDateString()}</td>
+                    <td className="px-6 py-4">{formatDay(pickup.date)}</td>
                     <td className="px-6 py-4 font-medium text-gray-900">{pickup.cNoteNumber}</td>
-                    <td className="px-6 py-4">{pickup.client.name}</td>
+                    <td className="px-6 py-4">{pickup.client?.name}</td>
                     <td className="px-6 py-4">{pickup.destinationCity}, {pickup.destinationState}</td>
                     <td className="px-6 py-4 text-right font-medium text-gray-900">₹{pickup.amount}</td>
                   </tr>

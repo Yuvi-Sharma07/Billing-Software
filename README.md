@@ -28,7 +28,7 @@ A comprehensive, full-stack billing and consignment management system designed s
 *   **Framework:** Node.js with Express.js
 *   **Database ORM:** Prisma
 *   **Database Engine:** SQLite (lightweight, zero-config file database)
-*   **Developer Tools:** Nodemon, TypeScript types support
+*   **Developer Tools:** Nodemon
 
 ---
 
@@ -48,6 +48,8 @@ Billing-Software/
 │   ├── public/
 │   ├── src/
 │   │   ├── components/       # Layout and Navigation components
+│   │   ├── data/             # Generated Indian state/city list
+│   │   ├── lib/api.js        # API client and shared helpers
 │   │   ├── pages/            # App pages (Dashboard, Clients, Invoices, etc.)
 │   │   ├── App.jsx           # Main routing & state coordinator
 │   │   ├── index.css         # Global design tokens and utilities
@@ -84,6 +86,7 @@ Make sure you have [Node.js](https://nodejs.org/) installed (v18+ recommended).
     ```bash
     npx prisma migrate dev --name init
     ```
+    Whenever you pull changes to `prisma/schema.prisma`, run `npx prisma migrate dev` again (give it a short name, e.g. `--name update`) to update your existing database. Your data is kept.
 5.  Start the backend development server:
     ```bash
     npm run dev
@@ -105,6 +108,10 @@ Make sure you have [Node.js](https://nodejs.org/) installed (v18+ recommended).
     npm run dev
     ```
     *The application will be accessible at the URL shown in your terminal (typically `http://localhost:5173`).*
+
+    The frontend talks to the backend at `http://localhost:5000/api`. To use a different address, create `frontend/.env` with `VITE_API_URL=http://your-host:port/api`.
+
+    The Indian state and city lists live in `frontend/src/data/india-locations.json`. To regenerate them from the `country-state-city` package, run `npm run generate:locations`.
 
 ---
 

@@ -1,21 +1,38 @@
 import { useState, useEffect } from 'react';
-import { useParams } from 'react-router-dom';
-import axios from 'axios';
+import { useParams, Link } from 'react-router-dom';
 import { Printer } from 'lucide-react';
-
-const API_URL = 'http://localhost:5000/api';
+import { api, errorMessage, formatDay } from '../lib/api';
 
 export default function InvoiceDetail() {
   const { id } = useParams();
   const [invoice, setInvoice] = useState(null);
   const [settings, setSettings] = useState(null);
+  const [error, setError] = useState(null);
 
   useEffect(() => {
-    axios.get(`${API_URL}/invoices/${id}`).then(res => setInvoice(res.data));
-    axios.get(`${API_URL}/settings`).then(res => setSettings(res.data));
+    let cancelled = false;
+    Promise.all([api.get(`/invoices/${id}`), api.get('/settings')])
+      .then(([invRes, setRes]) => {
+        if (cancelled) return;
+        setError(null);
+        setInvoice(invRes.data);
+        setSettings(setRes.data);
+      })
+      .catch(err => {
+        if (!cancelled) setError(errorMessage(err, 'Could not load this invoice.'));
+      });
+    return () => { cancelled = true; };
   }, [id]);
 
-  if (!invoice || !settings) return <div className="p-8">Loading Invoice...</div>;
+  if (error) {
+    return (
+      <div className="p-8 text-center space-y-4">
+        <p className="text-red-600">{error}</p>
+        <Link to="/invoices" className="text-blue-600 hover:underline text-sm">Back to invoices</Link>
+      </div>
+    );
+  }
+  if (!invoice || !settings || String(invoice.id) !== id) return <div className="p-8">Loading Invoice...</div>;
 
   const handlePrint = () => {
     window.print();
@@ -52,8 +69,8 @@ export default function InvoiceDetail() {
         <div className="mb-8">
           <p className="text-xs font-bold text-gray-400 uppercase tracking-wider mb-1">Bill To:</p>
           <h3 className="text-lg font-bold text-gray-900">{invoice.client.name}</h3>
-          <p className="text-sm text-gray-600 mt-1 max-w-sm">{invoice.client.address}</p>
-          <p className="text-sm text-gray-600 mt-1">Phone: {invoice.client.phone}</p>
+          {invoice.client.address && <p className="text-sm text-gray-600 mt-1 max-w-sm">{invoice.client.address}</p>}
+          {invoice.client.phone && <p className="text-sm text-gray-600 mt-1">Phone: {invoice.client.phone}</p>}
         </div>
 
         {/* Table */}
@@ -68,10 +85,10 @@ export default function InvoiceDetail() {
             </tr>
           </thead>
           <tbody className="divide-y divide-gray-200">
-            {invoice.items.map((item, i) => (
-              <tr key={i}>
+            {invoice.items.map((item) => (
+              <tr key={item.id}>
                 <td className="py-3 font-medium">{item.pickup.cNoteNumber}</td>
-                <td className="py-3 text-gray-600">{new Date(item.pickup.date).toLocaleDateString()}</td>
+                <td className="py-3 text-gray-600">{formatDay(item.pickup.date)}</td>
                 <td className="py-3 text-gray-600">{item.pickup.destinationCity}</td>
                 <td className="py-3 text-center text-gray-600">{item.pickup.weight} kg</td>
                 <td className="py-3 text-right font-medium">₹{item.pickup.amount.toFixed(2)}</td>
@@ -88,7 +105,7 @@ export default function InvoiceDetail() {
               <span>₹{invoice.subtotal.toFixed(2)}</span>
             </div>
             <div className="flex justify-between text-sm text-gray-600">
-              <span>Tax</span>
+              <span>Tax ({Math.round(invoice.taxRate * 100) / 100}%)</span>
               <span>₹{invoice.tax.toFixed(2)}</span>
             </div>
             <div className="flex justify-between text-lg font-bold text-gray-900 pt-3 border-t-2 border-gray-800">

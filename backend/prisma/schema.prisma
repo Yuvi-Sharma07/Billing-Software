@@ -1,8 +1,6 @@
 // This is your Prisma schema file,
 // learn more about it in the docs: https://pris.ly/d/prisma-schema
 
-// Get a free hosted Postgres database in seconds: `npx create-db`
-
 generator client {
   provider = "prisma-client-js"
 }
@@ -67,6 +65,7 @@ model Invoice {
   client        Client        @relation(fields: [clientId], references: [id], onDelete: Cascade)
   subtotal      Float
   tax           Float
+  taxRate       Float?        // percentage, e.g. 18; null on invoices created before it was stored
   grandTotal    Float
   createdAt     DateTime      @default(now())
   updatedAt     DateTime      @updatedAt
@@ -88,7 +87,7 @@ model Payment {
   clientId  Int
   client    Client   @relation(fields: [clientId], references: [id], onDelete: Cascade)
   invoiceId Int?
-  invoice   Invoice? @relation(fields: [invoiceId], references: [id], onDelete: Cascade)
+  invoice   Invoice? @relation(fields: [invoiceId], references: [id], onDelete: SetNull)
   amount    Float
   mode      String   // Cash, Cheque, Online
   date      DateTime @default(now())
@@ -107,6 +106,6 @@ model Settings {
   id          Int      @id @default(autoincrement())
   companyName String   @default("Trade World Courier")
   address     String?
-  taxRate     Float    @default(0)
+  taxRate     Float    @default(18)
   updatedAt   DateTime @updatedAt
 }
