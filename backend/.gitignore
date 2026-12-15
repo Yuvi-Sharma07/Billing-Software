@@ -2,6 +2,7 @@ node_modules
 # Keep environment variables out of version control
 .env
 
-/generated/prisma
+# Local data (the billing database and its backups)
+data/
 *.db
-dev.db
+*.db-journal

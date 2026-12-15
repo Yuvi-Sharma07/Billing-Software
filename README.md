@@ -26,9 +26,8 @@ A comprehensive, full-stack billing and consignment management system designed s
 
 ### Backend
 *   **Framework:** Node.js with Express.js
-*   **Database ORM:** Prisma
-*   **Database Engine:** SQLite (lightweight, zero-config file database)
-*   **Developer Tools:** Nodemon
+*   **Database:** SQLite, using the engine built into Node.js (`node:sqlite`). No database server or extra install is needed.
+*   **Developer Tools:** Nodemon, esbuild (for the portable package)
 
 ---
 
@@ -37,15 +36,16 @@ A comprehensive, full-stack billing and consignment management system designed s
 ```text
 Billing-Software/
 ├── backend/
-│   ├── prisma/
-│   │   ├── schema.prisma     # SQLite Database schema definition
-│   │   └── dev.db            # Local database file (git-ignored)
-│   ├── server.js             # Express application & API endpoints
-│   ├── .env                  # Backend configuration (git-ignored)
-│   ├── .gitignore
+│   ├── data/                 # billing.db and daily backups (git-ignored)
+│   ├── scripts/
+│   │   └── package-windows.mjs  # Builds the portable Windows version
+│   ├── db.js                 # SQLite database: tables and helpers
+│   ├── server.js             # Express app, API endpoints, serves the built frontend
+│   ├── .env                  # Optional configuration (git-ignored)
 │   └── package.json
 ├── frontend/
 │   ├── public/
+│   ├── scripts/              # Generates the Indian state/city list
 │   ├── src/
 │   │   ├── components/       # Layout and Navigation components
 │   │   ├── data/             # Generated Indian state/city list
@@ -54,10 +54,10 @@ Billing-Software/
 │   │   ├── App.jsx           # Main routing & state coordinator
 │   │   ├── index.css         # Global design tokens and utilities
 │   │   └── main.jsx
-│   ├── .gitignore
 │   ├── vite.config.js
 │   └── package.json
-└── README.md                 # Project documentation
+├── dist/                     # Portable Windows build output (git-ignored)
+└── README.md
 ```
 
 ---
@@ -66,64 +66,72 @@ Billing-Software/
 
 All data stays on your own computer:
 
-*   Everything (clients, rates, pickups, invoices, payments, settings) is stored in one SQLite file, `backend/prisma/dev.db`. Nothing is sent to any online service or cloud.
+*   Everything (clients, rates, pickups, invoices, payments, settings) is stored in one SQLite file, `billing.db`, in the `data` folder. Nothing is sent to any online service or cloud.
+*   A backup copy is made automatically each day the app is used, in `data/backups/` (the last 30 are kept).
 *   The backend only accepts connections from this computer (`127.0.0.1`), so other devices on your Wi-Fi or network cannot reach it.
 *   Only the app itself (pages served from `localhost`) may use the API, so other websites open in your browser cannot read or change your data.
-*   **Back up** by copying `backend/prisma/dev.db` somewhere safe (stop the backend first). Restore by copying it back.
-*   `dev.db` and `.env` are git-ignored, so your data is never pushed to GitHub.
+*   The data folder and `.env` are git-ignored, so your data is never pushed to GitHub.
 
 ---
 
-## ⚙️ Getting Started
+## 🖱️ Portable Windows Version (double-click to run)
 
-### Prerequisites
-Make sure you have [Node.js](https://nodejs.org/) installed (v18+ recommended).
+To run the app on another Windows PC with nothing to install:
 
-### 1. Setup Backend
-
-1.  Navigate to the backend directory:
+1.  On your PC, build the package (needs internet once, to download Node.js for Windows):
     ```bash
     cd backend
-    ```
-2.  Install dependencies:
-    ```bash
     npm install
+    npm run package:windows
     ```
-3.  Create a `.env` file in the `backend/` folder:
-    ```env
-    DATABASE_URL="file:./dev.db"
-    PORT=5000
-    ```
-4.  Generate Prisma client and run migrations to create tables:
-    ```bash
-    npx prisma migrate dev --name init
-    ```
-    Whenever you pull changes to `prisma/schema.prisma`, run `npx prisma migrate dev` again (give it a short name, e.g. `--name update`) to update your existing database. Your data is kept.
-5.  Start the backend development server:
-    ```bash
-    npm run dev
-    ```
-    *The server will start running at `http://localhost:5000`.*
+    This creates the folder `dist/Billing Software` and the same folder zipped as `dist/Billing-Software-Windows.zip`.
+2.  Copy the folder (or the zip, then unzip it) to the other PC, for example with a pen drive.
+3.  On that PC, double-click **`Start Billing Software.bat`**. The app opens in the web browser. Keep the black window open while using the app; close it to stop.
 
-### 2. Setup Frontend
+**Bring your existing data:** stop the app, then copy your current database into `Billing Software\data\` before the first start:
+*   from this repository: `backend/data/billing.db`, or
+*   from the older Prisma version: `backend/prisma/dev.db` (it is picked up automatically and copied to `billing.db`).
 
-1.  Open a new terminal and navigate to the frontend directory:
-    ```bash
-    cd frontend
-    ```
-2.  Install dependencies:
-    ```bash
-    npm install
-    ```
-3.  Start the Vite development server:
-    ```bash
-    npm run dev
-    ```
-    *The application will be accessible at the URL shown in your terminal (typically `http://localhost:5173`).*
+**Move everything to another PC later:** close the black window and copy the whole `Billing Software` folder. The data is inside it.
 
-    The frontend talks to the backend at `http://localhost:5000/api`. To use a different address, create `frontend/.env` with `VITE_API_URL=http://your-host:port/api`.
+**Update to a newer version:** build again and copy the new files over the old folder. The `data` folder is never replaced.
 
-    The Indian state and city lists live in `frontend/src/data/india-locations.json`. To regenerate them from the `country-state-city` package, run `npm run generate:locations`.
+The bundled Node.js version is set in `backend/scripts/package-windows.mjs` (`NODE_VERSION`).
+
+---
+
+## ⚙️ Development Setup
+
+### Prerequisites
+[Node.js](https://nodejs.org/) **22.13 or newer** (it includes the built-in SQLite engine).
+
+### 1. Backend
+
+```bash
+cd backend
+npm install
+npm run dev
+```
+
+The server starts at `http://localhost:5000` and creates `backend/data/billing.db` on first run. If you have data from the older Prisma version, it copies `backend/prisma/dev.db` there automatically the first time, and the original file is left as it was.
+
+Optional settings go in `backend/.env`: `PORT` (default 5000), `DATA_DIR` (folder for `billing.db` and backups) or `DB_PATH` (exact database file).
+
+### 2. Frontend
+
+In a second terminal:
+
+```bash
+cd frontend
+npm install
+npm run dev
+```
+
+Open the URL shown (usually `http://localhost:5173`). Vite forwards `/api` requests to the backend on port 5000.
+
+To try the production setup on one port, run `npm run build` in `frontend`, then `npm start` in `backend`, and open `http://localhost:5000`.
+
+The Indian state and city lists live in `frontend/src/data/india-locations.json`. To regenerate them from the `country-state-city` package, run `npm run generate:locations` in `frontend`.
 
 ---
 

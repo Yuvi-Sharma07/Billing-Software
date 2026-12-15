@@ -1,10 +1,10 @@
 import axios from 'axios';
 import indiaLocations from '../data/india-locations.json';
 
-// Set VITE_API_URL in frontend/.env to point at a different backend.
-export const api = axios.create({
-  baseURL: import.meta.env.VITE_API_URL || 'http://localhost:5000/api'
-});
+// The backend serves this app and its API from the same address, so a
+// relative URL works everywhere. (In development, Vite forwards /api to the
+// backend; see vite.config.js.)
+export const api = axios.create({ baseURL: '/api' });
 
 export function errorMessage(err, fallback = 'Something went wrong. Please try again.') {
   return err?.response?.data?.error || err?.message || fallback;
