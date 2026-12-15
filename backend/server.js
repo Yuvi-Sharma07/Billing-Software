@@ -6,8 +6,26 @@ const { PrismaClient } = require('@prisma/client');
 const app = express();
 const prisma = new PrismaClient();
 const PORT = process.env.PORT || 5000;
+// Listen only on this computer, so other devices on the network cannot reach
+// the API or the billing data.
+const HOST = process.env.HOST || '127.0.0.1';
 
-app.use(cors());
+const LOCAL_HOSTNAMES = new Set(['localhost', '127.0.0.1', '[::1]']);
+const hostnameOf = (hostHeader) => String(hostHeader || '').replace(/:\d+$/, '').toLowerCase();
+
+// Reject requests whose Host header is not this computer (blocks DNS-rebinding
+// tricks where a website points its own domain at 127.0.0.1).
+app.use((req, res, next) => {
+  if (HOST === '127.0.0.1' && !LOCAL_HOSTNAMES.has(hostnameOf(req.headers.host))) {
+    return res.status(403).json({ error: 'Forbidden.' });
+  }
+  next();
+});
+
+// Only pages served from this computer (the app itself) may call the API, so
+// other websites open in the browser cannot read or change the data.
+const LOCAL_ORIGIN = /^https?:\/\/(localhost|127\.0\.0\.1|\[::1\])(:\d+)?$/i;
+app.use(cors({ origin: (origin, callback) => callback(null, !origin || LOCAL_ORIGIN.test(origin)) }));
 app.use(express.json());
 
 // ---------------------------------------------------------------------------
@@ -478,6 +496,6 @@ app.use((err, req, res, next) => {
   res.status(500).json({ error: 'Internal server error.' });
 });
 
-app.listen(PORT, () => {
-  console.log(`Server running on port ${PORT}`);
+app.listen(PORT, HOST, () => {
+  console.log(`Server running at http://${HOST === '127.0.0.1' ? 'localhost' : HOST}:${PORT}`);
 });

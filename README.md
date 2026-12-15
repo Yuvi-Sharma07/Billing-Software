@@ -62,6 +62,18 @@ Billing-Software/
 
 ---
 
+## 🔒 Data Storage & Privacy
+
+All data stays on your own computer:
+
+*   Everything (clients, rates, pickups, invoices, payments, settings) is stored in one SQLite file, `backend/prisma/dev.db`. Nothing is sent to any online service or cloud.
+*   The backend only accepts connections from this computer (`127.0.0.1`), so other devices on your Wi-Fi or network cannot reach it.
+*   Only the app itself (pages served from `localhost`) may use the API, so other websites open in your browser cannot read or change your data.
+*   **Back up** by copying `backend/prisma/dev.db` somewhere safe (stop the backend first). Restore by copying it back.
+*   `dev.db` and `.env` are git-ignored, so your data is never pushed to GitHub.
+
+---
+
 ## ⚙️ Getting Started
 
 ### Prerequisites
