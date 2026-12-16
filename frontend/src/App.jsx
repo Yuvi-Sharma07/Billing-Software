@@ -1,5 +1,5 @@
 import { lazy } from 'react';
-import { BrowserRouter as Router, Routes, Route } from 'react-router-dom';
+import { BrowserRouter as Router, Routes, Route, Link } from 'react-router-dom';
 import Layout from './components/Layout';
 
 const Dashboard = lazy(() => import('./pages/Dashboard'));
@@ -24,7 +24,15 @@ function App() {
           <Route path="invoices/:id" element={<InvoiceDetail />} />
           <Route path="payments" element={<Payments />} />
           <Route path="settings" element={<Settings />} />
-          <Route path="*" element={<div className="p-8 text-center text-gray-500">Page under construction</div>} />
+          <Route
+            path="*"
+            element={
+              <div className="flex flex-col items-center gap-3 py-24 text-center">
+                <p className="text-muted">This page doesn’t exist.</p>
+                <Link to="/" className="text-[13px] underline">Go to Overview</Link>
+              </div>
+            }
+          />
         </Route>
       </Routes>
     </Router>

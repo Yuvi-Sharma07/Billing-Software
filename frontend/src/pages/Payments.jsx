@@ -1,139 +1,168 @@
-import { useState, useEffect, useCallback } from 'react';
-import { Plus } from 'lucide-react';
-import { api, showError, todayISO, formatDay } from '../lib/api';
+import { useState, useEffect, useCallback, useRef } from 'react';
+import { Link, useSearchParams } from 'react-router-dom';
+import { api, showError, todayISO, formatDay, formatMoney } from '../lib/api';
+import { button, input, mono, row, rowActionDanger, table, td, tdActions, th } from '../lib/styles';
+import { EmptyRow, Field, Loading, Modal, PageHeader, SectionHeader } from '../components/ui';
+
+const MODES = ['Cash', 'Cheque', 'Online/UPI', 'Bank Transfer'];
+
+const emptyForm = () => ({ clientId: '', invoiceId: '', amount: '', mode: 'Cash', date: todayISO() });
 
 export default function Payments() {
-  const [payments, setPayments] = useState([]);
+  const [payments, setPayments] = useState(null);
   const [clients, setClients] = useState([]);
   const [invoices, setInvoices] = useState([]);
-  const [showModal, setShowModal] = useState(false);
-  const [formData, setFormData] = useState({
-    clientId: '',
-    invoiceId: '',
-    amount: '',
-    mode: 'Cash',
-    date: todayISO()
-  });
+  const [open, setOpen] = useState(false);
+  const [formData, setFormData] = useState(emptyForm);
+  const [searchParams, setSearchParams] = useSearchParams();
+  // "Record payment" on an invoice opens this page with ?invoice=<id>
+  const pendingInvoice = useRef(searchParams.get('invoice'));
 
   const fetchData = useCallback(() => {
-    return Promise.all([
-      api.get('/payments'),
-      api.get('/clients'),
-      api.get('/invoices')
-    ]).then(([pRes, cRes, iRes]) => {
-      setPayments(pRes.data);
-      setClients(cRes.data);
-      setInvoices(iRes.data);
-    }).catch(err => showError(err, 'Could not load payments.'));
-  }, []);
+    return Promise.all([api.get('/payments'), api.get('/clients'), api.get('/invoices')])
+      .then(([pRes, cRes, iRes]) => {
+        setPayments(pRes.data);
+        setClients(cRes.data);
+        setInvoices(iRes.data);
+
+        const inv = pendingInvoice.current && iRes.data.find((i) => String(i.id) === pendingInvoice.current);
+        pendingInvoice.current = null;
+        if (inv) {
+          setFormData({ ...emptyForm(), clientId: String(inv.clientId), invoiceId: String(inv.id), amount: String(inv.balance || '') });
+          setOpen(true);
+          setSearchParams({}, { replace: true });
+        }
+      })
+      .catch((err) => { setPayments((prev) => prev ?? []); showError(err, 'Could not load payments.'); });
+  }, [setSearchParams]);
 
   useEffect(() => {
     fetchData();
   }, [fetchData]);
 
+  const close = () => {
+    setOpen(false);
+    setFormData(emptyForm());
+  };
+
   const handleSubmit = (e) => {
     e.preventDefault();
     api.post('/payments', formData).then(() => {
-      setShowModal(false);
-      setFormData(prev => ({ ...prev, amount: '', invoiceId: '' }));
+      close();
       fetchData();
-    }).catch(err => showError(err, 'Could not save the payment.'));
+    }).catch((err) => showError(err, 'Could not save the payment.'));
   };
 
-  return (
-    <div className="space-y-6">
-      <div className="flex justify-between items-center">
-        <h1 className="text-2xl font-bold text-gray-900">Payments</h1>
-        <button onClick={() => setShowModal(true)} className="flex items-center gap-2 bg-blue-600 hover:bg-blue-700 text-white px-4 py-2 rounded-lg text-sm font-medium transition-colors shadow-sm">
-          <Plus className="w-4 h-4" /> Record Payment
-        </button>
-      </div>
+  const handleDelete = (p) => {
+    if (confirm(`Delete the ${formatMoney(p.amount)} payment from ${p.client?.name || 'this client'}?`)) {
+      api.delete(`/payments/${p.id}`)
+        .then(() => fetchData())
+        .catch((err) => showError(err, 'Could not delete the payment.'));
+    }
+  };
 
-      <div className="bg-white rounded-2xl shadow-sm border border-gray-100 overflow-hidden">
-        <div className="overflow-x-auto">
-          <table className="w-full text-left text-sm text-gray-600">
-            <thead className="bg-gray-50 text-gray-500 font-medium">
+  if (!payments) return <Loading />;
+
+  const clientInvoices = invoices.filter((i) => String(i.clientId) === formData.clientId);
+  const chosenInvoice = invoices.find((i) => String(i.id) === formData.invoiceId);
+  const total = payments.reduce((sum, p) => sum + p.amount, 0);
+
+  return (
+    <div className="flex flex-col gap-10 *:min-w-0">
+      <PageHeader title="Payments">
+        <button type="button" onClick={() => { setFormData(emptyForm()); setOpen(true); }} className={button.primary}>Record payment</button>
+      </PageHeader>
+
+      <section aria-labelledby="list">
+        <SectionHeader id="list" title="Received" count={payments.length} rule>
+          <p className="text-[13px] text-muted">Total <span className="font-medium text-ink tabular-nums">{formatMoney(total)}</span></p>
+        </SectionHeader>
+        <div className="relative overflow-x-auto">
+          <table className={`${table} min-w-[640px]`}>
+            <thead>
               <tr>
-                <th className="px-6 py-3">Date</th>
-                <th className="px-6 py-3">Client</th>
-                <th className="px-6 py-3">Invoice Ref</th>
-                <th className="px-6 py-3">Mode</th>
-                <th className="px-6 py-3 text-right">Amount</th>
+                <th className={th}>Date</th>
+                <th className={th}>Client</th>
+                <th className={th}>Against</th>
+                <th className={th}>Mode</th>
+                <th className={`${th} text-right`}>Amount</th>
+                <th className={th}><span className="sr-only">Actions</span></th>
               </tr>
             </thead>
-            <tbody className="divide-y divide-gray-100">
-              {payments.map((p) => (
-                <tr key={p.id} className="hover:bg-gray-50/50">
-                  <td className="px-6 py-4">{formatDay(p.date)}</td>
-                  <td className="px-6 py-4 font-medium text-gray-900">{p.client?.name}</td>
-                  <td className="px-6 py-4 text-gray-500">{p.invoice ? p.invoice.invoiceNumber : 'Advance / General'}</td>
-                  <td className="px-6 py-4">
-                    <span className="px-2 py-1 bg-gray-100 rounded text-xs">{p.mode}</span>
+            <tbody>
+              {payments.length === 0 ? (
+                <EmptyRow colSpan={6}>No payments yet.</EmptyRow>
+              ) : payments.map((p) => (
+                <tr key={p.id} className={row}>
+                  <td className={`${td} whitespace-nowrap text-muted`}>{formatDay(p.date, { utc: true })}</td>
+                  <td className={td}>{p.client?.name}</td>
+                  <td className={td}>
+                    {p.invoice
+                      ? <Link to={`/invoices/${p.invoice.id}`} className={`${mono} text-muted hover:text-ink hover:underline`}>{p.invoice.invoiceNumber}</Link>
+                      : <span className="text-muted">On account</span>}
                   </td>
-                  <td className="px-6 py-4 text-right font-bold text-green-600">₹{p.amount.toFixed(2)}</td>
+                  <td className={`${td} text-muted`}>{p.mode}</td>
+                  <td className={`${td} text-right whitespace-nowrap`}>{formatMoney(p.amount)}</td>
+                  <td className={tdActions}>
+                    <button type="button" onClick={() => handleDelete(p)} className={rowActionDanger}>Delete</button>
+                  </td>
                 </tr>
               ))}
             </tbody>
           </table>
         </div>
-      </div>
+      </section>
 
-      {showModal && (
-        <div className="fixed inset-0 bg-black/40 backdrop-blur-sm flex items-center justify-center z-50 p-4">
-          <div className="bg-white rounded-2xl shadow-xl w-full max-w-md overflow-hidden p-6">
-            <h2 className="text-lg font-bold text-gray-900 mb-4">Record Payment</h2>
-            <form onSubmit={handleSubmit} className="space-y-4">
-              
-              <div>
-                <label className="block text-sm font-medium text-gray-700 mb-1">Date</label>
-                <input type="date" required className="w-full px-3 py-2 border rounded-lg" value={formData.date} onChange={e => setFormData({...formData, date: e.target.value})} />
-              </div>
+      {open && (
+        <Modal title="Record payment" onClose={close}>
+          <form onSubmit={handleSubmit} className="flex flex-col gap-5">
+            <Field label="Client">
+              <select required className={input} value={formData.clientId} onChange={(e) => setFormData({ ...formData, clientId: e.target.value, invoiceId: '' })}>
+                <option value="">Choose a client</option>
+                {clients.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
+              </select>
+            </Field>
 
-              <div>
-                <label className="block text-sm font-medium text-gray-700 mb-1">Client *</label>
-                <select required className="w-full px-3 py-2 border rounded-lg" value={formData.clientId} onChange={e => setFormData({...formData, clientId: e.target.value, invoiceId: ''})}>
-                  <option value="">Select...</option>
-                  {clients.map(c => <option key={c.id} value={c.id}>{c.name}</option>)}
-                </select>
-              </div>
+            <Field label="Against invoice" hint={chosenInvoice ? `${formatMoney(chosenInvoice.balance)} still due on this invoice` : 'Leave as “On account” for an advance or a general payment.'}>
+              <select
+                className={input}
+                value={formData.invoiceId}
+                disabled={!formData.clientId}
+                onChange={(e) => {
+                  const inv = invoices.find((i) => String(i.id) === e.target.value);
+                  setFormData({ ...formData, invoiceId: e.target.value, amount: inv ? String(inv.balance || '') : formData.amount });
+                }}
+              >
+                <option value="">On account</option>
+                {clientInvoices.map((i) => (
+                  <option key={i.id} value={i.id}>
+                    {i.invoiceNumber} · {i.status === 'paid' ? 'paid' : `${formatMoney(i.balance)} due`}
+                  </option>
+                ))}
+              </select>
+            </Field>
 
-              <div>
-                <label className="block text-sm font-medium text-gray-700 mb-1">Link to Invoice (Optional)</label>
-                <select className="w-full px-3 py-2 border rounded-lg" value={formData.invoiceId} onChange={e => {
-                  const invId = e.target.value;
-                  const inv = invoices.find(i => i.id.toString() === invId);
-                  setFormData({...formData, invoiceId: invId, amount: inv ? String(inv.grandTotal) : formData.amount})
-                }}>
-                  <option value="">None (Advance / Account Payment)</option>
-                  {invoices.filter(i => i.clientId === parseInt(formData.clientId)).map(i => (
-                    <option key={i.id} value={i.id}>{i.invoiceNumber} (₹{i.grandTotal})</option>
-                  ))}
-                </select>
-              </div>
+            <div className="grid grid-cols-2 gap-4">
+              <Field label="Amount (₹)">
+                <input type="number" step="0.01" min="0.01" required className={input} value={formData.amount} onChange={(e) => setFormData({ ...formData, amount: e.target.value })} />
+              </Field>
+              <Field label="Date">
+                <input type="date" required className={input} value={formData.date} onChange={(e) => setFormData({ ...formData, date: e.target.value })} />
+              </Field>
+            </div>
 
-              <div className="grid grid-cols-2 gap-4">
-                <div>
-                  <label className="block text-sm font-medium text-gray-700 mb-1">Amount (₹) *</label>
-                  <input type="number" step="0.01" min="0.01" required className="w-full px-3 py-2 border rounded-lg" value={formData.amount} onChange={e => setFormData({...formData, amount: e.target.value})} />
-                </div>
-                <div>
-                  <label className="block text-sm font-medium text-gray-700 mb-1">Mode</label>
-                  <select className="w-full px-3 py-2 border rounded-lg" value={formData.mode} onChange={e => setFormData({...formData, mode: e.target.value})}>
-                    <option>Cash</option>
-                    <option>Cheque</option>
-                    <option>Online/UPI</option>
-                    <option>Bank Transfer</option>
-                  </select>
-                </div>
-              </div>
+            <Field label="Mode">
+              <select className={input} value={formData.mode} onChange={(e) => setFormData({ ...formData, mode: e.target.value })}>
+                {MODES.map((m) => <option key={m}>{m}</option>)}
+              </select>
+            </Field>
 
-              <div className="pt-4 flex justify-end gap-3">
-                <button type="button" onClick={() => setShowModal(false)} className="px-4 py-2 text-sm font-medium text-gray-600 hover:bg-gray-100 rounded-lg">Cancel</button>
-                <button type="submit" className="px-4 py-2 text-sm text-white bg-blue-600 hover:bg-blue-700 rounded-lg">Save Payment</button>
-              </div>
-            </form>
-          </div>
-        </div>
+            <div className="mt-2 flex justify-end gap-3">
+              <button type="button" onClick={close} className={button.quiet}>Cancel</button>
+              <button type="submit" className={button.primary}>Save payment</button>
+            </div>
+          </form>
+        </Modal>
       )}
     </div>
   );

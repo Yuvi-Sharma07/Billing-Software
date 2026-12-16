@@ -258,6 +258,18 @@ function parseInvoice(body, invoiceId = null) {
   return { clientId, taxRate, items };
 }
 
+// Total received against each invoice (payments linked to it).
+function receivedByInvoice() {
+  return new Map(db.all('SELECT invoiceId, SUM(amount) AS total FROM "Payment" WHERE invoiceId IS NOT NULL GROUP BY invoiceId')
+    .map((r) => [r.invoiceId, round2(r.total)]));
+}
+
+function withPaymentStatus(invoice, received) {
+  const got = received.get(invoice.id) || 0;
+  const status = got >= invoice.grandTotal - 0.005 ? 'paid' : got > 0 ? 'part' : 'unpaid';
+  return { ...invoice, received: got, balance: round2(Math.max(invoice.grandTotal - got, 0)), status };
+}
+
 function insertInvoiceItems(invoiceId, items) {
   for (const item of items) {
     // Save the user's per-pickup amount overrides
@@ -282,26 +294,68 @@ app.get('/api/health', (req, res) => {
   res.json({ app: 'billing-software', ok: true });
 });
 
+// Where the data lives, shown in Settings so the user knows what to back up.
+app.get('/api/about', (req, res) => {
+  res.json({ dataFile: DB_FILE, backupFolder: BACKUP_DIR, backupsKept: BACKUPS_TO_KEEP });
+});
+
 // ---------------------------------------------------------------------------
 // Dashboard
 // ---------------------------------------------------------------------------
 
 app.get('/api/dashboard', (req, res) => {
   const [start, end] = todayRange();
-  const clients = db.get('SELECT COUNT(*) AS n FROM "Client"').n;
+  const now = new Date();
+  const monthStart = new Date(now.getFullYear(), now.getMonth(), 1).getTime();
+  const clients = db.all('SELECT * FROM "Client"');
+  const clientsById = byId(clients);
+  const received = receivedByInvoice();
+  const invoices = db.all('SELECT * FROM "Invoice"').map((inv) => withPaymentStatus(inv, received));
+
+  const billedBy = new Map();
+  for (const inv of invoices) billedBy.set(inv.clientId, (billedBy.get(inv.clientId) || 0) + inv.grandTotal);
+  const paidBy = new Map(db.all('SELECT clientId, SUM(amount) AS total FROM "Payment" GROUP BY clientId')
+    .map((r) => [r.clientId, r.total]));
+
+  // What each client still owes: everything billed minus everything paid
+  // (payments not linked to an invoice count too).
+  const owing = clients
+    .map((c) => {
+      const unpaid = invoices.filter((inv) => inv.clientId === c.id && inv.status !== 'paid');
+      const oldest = unpaid.reduce((min, inv) => Math.min(min, new Date(inv.date).getTime()), Infinity);
+      return {
+        clientId: c.id,
+        name: c.name,
+        amount: round2((billedBy.get(c.id) || 0) - (paidBy.get(c.id) || 0)),
+        unpaidInvoices: unpaid.length,
+        oldestDays: Number.isFinite(oldest) ? Math.floor((Date.now() - oldest) / 86400000) : null
+      };
+    })
+    .filter((o) => o.amount > 0.005)
+    .sort((a, b) => b.amount - a.amount);
+
+  const revenue = round2(invoices.reduce((sum, inv) => sum + inv.grandTotal, 0));
+  // Sum of what each client owes. One client's advance must not reduce what
+  // the others owe, so clients in credit are left out.
+  const pending = round2(owing.reduce((sum, o) => sum + o.amount, 0));
   const todayPickups = db.get('SELECT COUNT(*) AS n FROM "Pickup" WHERE date >= ? AND date < ?', start, end).n;
-  const revenue = db.get('SELECT COALESCE(SUM(grandTotal), 0) AS n FROM "Invoice"').n;
-  const paid = db.get('SELECT COALESCE(SUM(amount), 0) AS n FROM "Payment"').n;
-  const clientsById = byId(db.all('SELECT * FROM "Client"'));
-  const recentActivity = db.all('SELECT * FROM "Pickup" ORDER BY createdAt DESC, id DESC LIMIT 5')
+  const todayUnbilled = db.get(
+    `SELECT COUNT(*) AS n FROM "Pickup" p LEFT JOIN "InvoiceItem" ii ON ii.pickupId = p.id
+     WHERE p.date >= ? AND p.date < ? AND ii.id IS NULL`,
+    start, end
+  ).n;
+  const recentActivity = db.all('SELECT * FROM "Pickup" ORDER BY createdAt DESC, id DESC LIMIT 6')
     .map((p) => ({ ...p, client: clientsById.get(p.clientId) || null }));
-  const pending = round2(revenue - paid);
 
   res.json({
     revenue,
-    clients,
+    invoiceCount: invoices.length,
+    pendingPayments: pending,
+    owing,
     todayPickups,
-    pendingPayments: pending > 0 ? pending : 0,
+    todayUnbilled,
+    clients: clients.length,
+    clientsThisMonth: db.get('SELECT COUNT(*) AS n FROM "Client" WHERE createdAt >= ?', monthStart).n,
     recentActivity
   });
 });
@@ -394,7 +448,9 @@ app.delete('/api/rates/:id', (req, res) => {
 
 app.get('/api/pickups', (req, res) => {
   const clientsById = byId(db.all('SELECT * FROM "Client"'));
-  const itemsByPickup = new Map(db.all('SELECT * FROM "InvoiceItem"').map((i) => [i.pickupId, i]));
+  const numbers = new Map(db.all('SELECT id, invoiceNumber FROM "Invoice"').map((i) => [i.id, i.invoiceNumber]));
+  const itemsByPickup = new Map(db.all('SELECT * FROM "InvoiceItem"')
+    .map((i) => [i.pickupId, { ...i, invoiceNumber: numbers.get(i.invoiceId) || null }]));
   res.json(db.all('SELECT * FROM "Pickup" ORDER BY date DESC, id DESC').map((p) => ({
     ...p,
     client: clientsById.get(p.clientId) || null,
@@ -464,8 +520,14 @@ app.delete('/api/pickups/:id', (req, res) => {
 
 app.get('/api/invoices', (req, res) => {
   const clientsById = byId(db.all('SELECT * FROM "Client"'));
-  res.json(db.all('SELECT * FROM "Invoice" ORDER BY createdAt DESC, id DESC')
-    .map((inv) => ({ ...inv, client: clientsById.get(inv.clientId) || null })));
+  const received = receivedByInvoice();
+  const counts = new Map(db.all('SELECT invoiceId, COUNT(*) AS n FROM "InvoiceItem" GROUP BY invoiceId')
+    .map((r) => [r.invoiceId, r.n]));
+  res.json(db.all('SELECT * FROM "Invoice" ORDER BY createdAt DESC, id DESC').map((inv) => ({
+    ...withPaymentStatus(inv, received),
+    pickupCount: counts.get(inv.id) || 0,
+    client: clientsById.get(inv.clientId) || null
+  })));
 });
 
 app.get('/api/invoices/:id', (req, res) => {
@@ -475,7 +537,7 @@ app.get('/api/invoices/:id', (req, res) => {
     pickup: db.get('SELECT * FROM "Pickup" WHERE id = ?', item.pickupId)
   }));
   res.json({
-    ...invoice,
+    ...withPaymentStatus(invoice, receivedByInvoice()),
     taxRate: invoiceTaxRate(invoice),
     client: db.get('SELECT * FROM "Client" WHERE id = ?', invoice.clientId),
     items
@@ -568,6 +630,12 @@ app.post('/api/payments', (req, res) => {
     clientId, invoiceId, amount, mode, date, Date.now()
   );
   res.json(db.get('SELECT * FROM "Payment" WHERE id = ?', lastInsertRowid));
+});
+
+app.delete('/api/payments/:id', (req, res) => {
+  const { changes } = db.run('DELETE FROM "Payment" WHERE id = ?', idParam(req));
+  if (!changes) throw new HttpError(404, 'Payment not found.');
+  res.json({ success: true });
 });
 
 // ---------------------------------------------------------------------------

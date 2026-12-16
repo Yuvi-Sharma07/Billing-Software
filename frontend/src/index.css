@@ -1,19 +1,63 @@
 @import "tailwindcss";
 
+/* "Quiet ledger": off-white paper, near-black ink, hairline rules.
+   Colour is used only where it means something (owed / part paid / paid). */
 @theme {
-  --color-primary: #3b82f6; /* Soft blue */
-  --color-primary-dark: #2563eb;
-  --color-secondary: #f3f4f6;
-  --color-background: #f9fafb;
-  --color-surface: #ffffff;
-  --font-sans: 'Inter', system-ui, -apple-system, sans-serif;
+  --color-paper: #FAFAF8;
+  --color-ink: #161616;
+  --color-muted: #6B6B6B;
+  --color-line: #E7E5E1;
+  --color-line-soft: #EFEDEA;
+  --color-field: #DAD7D2;
+  --color-hover: #F3F2EF;
+  --color-owe: #9A4A12;
+  --color-part: #8A6A00;
+  --color-paid: #2F5D50;
+
+  --font-sans: 'Inter', system-ui, -apple-system, 'Segoe UI', sans-serif;
+  --font-mono: 'IBM Plex Mono', ui-monospace, 'Cascadia Mono', Consolas, monospace;
 }
 
 @layer base {
+  html {
+    background-color: var(--color-paper);
+  }
+
   body {
-    background-color: var(--color-background);
-    color: #1f2937;
+    background-color: var(--color-paper);
+    color: var(--color-ink);
     font-family: var(--font-sans);
+    font-size: 14px;
+    line-height: 1.5;
     -webkit-font-smoothing: antialiased;
+  }
+
+  /* Numbers line up in columns everywhere */
+  table, input[type='number'] {
+    font-variant-numeric: tabular-nums;
+  }
+
+  button, select, input[type='checkbox'], label:has(> input[type='checkbox']) {
+    cursor: pointer;
+  }
+
+  button:disabled {
+    cursor: not-allowed;
+  }
+
+  :focus-visible {
+    outline: 2px solid var(--color-ink);
+    outline-offset: 2px;
+  }
+}
+
+@media print {
+  @page {
+    size: A4;
+    margin: 14mm;
+  }
+
+  html, body {
+    background: #FFFFFF;
   }
 }
