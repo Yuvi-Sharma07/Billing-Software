@@ -1,5 +1,11 @@
 # Courier Billing Software
 
+[![CI](https://github.com/Yuvi-Sharma07/Billing-Software/actions/workflows/ci.yml/badge.svg)](https://github.com/Yuvi-Sharma07/Billing-Software/actions/workflows/ci.yml)
+[![Live demo](https://img.shields.io/badge/live%20demo-open-161616)](https://yuvi-sharma07.github.io/Billing-Software/)
+[![License: ISC](https://img.shields.io/badge/license-ISC-6B6B6B)](LICENSE)
+
+**[Open the live demo](https://yuvi-sharma07.github.io/Billing-Software/)**: it runs entirely in your browser with sample data. Nothing to install, and nothing you type leaves your browser.
+
 Billing for courier and logistics businesses. Record pick-ups, price them from each client's rate card, bill them on invoices and keep track of who has paid.
 
 It runs on your own PC and keeps all your data there. No internet, account or database server needed.
@@ -30,9 +36,11 @@ It runs on your own PC and keeps all your data there. No internet, account or da
   <img src="docs/screenshots/phone.png" alt="The overview on a phone" width="24%">
 </p>
 
-## Try the demo
+## Try it
 
-You need [Node.js](https://nodejs.org/) 22.13 or newer.
+**In your browser:** open the [live demo](https://yuvi-sharma07.github.io/Billing-Software/). It has sample clients, pick-ups, invoices and payments, and your changes are kept in your browser until you click **Reset demo**.
+
+**On your PC:** you need [Node.js](https://nodejs.org/) 22.13 or newer.
 
 ```bash
 git clone https://github.com/Yuvi-Sharma07/Billing-Software.git
@@ -42,7 +50,7 @@ cd backend && npm install
 npm run demo
 ```
 
-The app opens in your browser at `http://localhost:5050`, filled with sample clients, pick-ups, invoices and payments. The businesses and amounts are made up. The demo keeps its data in `backend/demo-data/`, apart from your real data. To start it again from scratch, run `npm run demo -- --reset`.
+The app opens at `http://localhost:5050` with the same sample data. The businesses and amounts are made up. The demo keeps its data in `backend/demo-data/`, apart from your real data. To start it again from scratch, run `npm run demo -- --reset`.
 
 ## Use it on a Windows PC (double-click, nothing to install)
 
@@ -91,8 +99,12 @@ Optional settings go in `backend/.env`:
 
 Other commands:
 
+- `npm test` in `backend` runs the tests (billing rules, and the server's security checks). They run in under a second.
 - `npm run lint` in `frontend` checks the code.
+- `npm run build:demo` in `frontend` builds the browser-only live demo into `frontend/dist-demo`.
 - `npm run generate:locations` in `frontend` rebuilds the list of Indian states and cities.
+
+Every push and pull request runs the tests, lint and both builds on GitHub ([CI](.github/workflows/ci.yml)). Every push to `main` publishes the live demo to GitHub Pages ([deploy](.github/workflows/deploy-demo.yml)).
 
 ## Your data stays on your PC
 
@@ -102,26 +114,46 @@ Other commands:
 - Data files are listed in `.gitignore`, so they are never pushed to GitHub.
 - Settings shows exactly where the data file and backups are.
 
+## How it's built
+
+- **One API, two places to run it.** The billing rules live in `backend/core`. They run on the server (Express and Node's built-in SQLite) and also, unchanged, inside the browser for the live demo (SQLite compiled to WebAssembly with sql.js). The demo behaves exactly like the real app.
+- **No database server, no native add-ons.** Node's built-in `node:sqlite` means the whole app runs from a plain folder, so it could be packaged as a double-click Windows app with its own Node.js.
+- **Money stays consistent.** Invoices are created and changed inside database transactions. Codes and invoice numbers never repeat, payments survive deleting an invoice, and totals are recalculated when a billed pick-up changes.
+- **Local and private by design.** The server listens only on the PC itself, allows only its own pages to call the API (CORS), refuses look-alike host names, and keeps a daily backup.
+- **Small and fast.** The app downloads about 400 KB of JavaScript and CSS, 126 KB compressed (it was 8.9 MB before the Indian state and city data was cut down to what the app uses). Pages load on demand, and the fonts are bundled so it looks the same offline.
+- **Tested.** 18 automated tests cover the billing rules and the server's security checks, and run on every push.
+
 ## Project structure
 
 ```text
 backend/
-  server.js                    API, and serves the built web pages
-  db.js                        SQLite tables (Node's built-in node:sqlite)
+  core/routes.mjs              the billing API and its rules (shared with the live demo)
+  core/schema.mjs              tables and database helpers (shared)
+  core/router.mjs              runs the API without a web server (demo and tests)
+  core/demo-data.mjs           sample data for both demos
+  server.js                    Express server: security, backups, serves the web pages
+  db.js                        SQLite on the PC (Node's built-in node:sqlite)
+  test/                        npm test
   scripts/demo.mjs             npm run demo
   scripts/package-windows.mjs  npm run package:windows
 frontend/
   src/pages/                   one file per screen
   src/components/              layout and shared UI pieces
   src/lib/                     API calls, formatting, shared styles
+  src/demo/                    the live demo's in-browser API (sql.js)
   src/data/                    Indian states and cities
+.github/workflows/             CI and the live demo deployment
 docs/                          screenshots and the demo GIF for this README
 ```
 
 ## Built with
 
-React 19, Vite and Tailwind CSS 4 for the web pages. Node.js and Express 5 with Node's built-in SQLite for the backend. Inter and IBM Plex Mono fonts, bundled with the app.
+React 19, Vite and Tailwind CSS 4 for the web pages. Node.js and Express 5 with Node's built-in SQLite for the backend, and sql.js (SQLite in WebAssembly) for the live demo. Tests use Node's built-in test runner. Inter and IBM Plex Mono fonts, bundled with the app.
+
+## Author
+
+**Yuvraj Sharma**: [github.com/Yuvi-Sharma07](https://github.com/Yuvi-Sharma07)
 
 ## License
 
-ISC. The list of Indian states and cities in `frontend/src/data/india-locations.json` is generated from [country-state-city](https://github.com/harpreetkhalsagtbit/country-state-city), which is licensed under GPL-3.0. The Inter and IBM Plex Mono fonts are licensed under the SIL Open Font License.
+[ISC](LICENSE). The list of Indian states and cities in `frontend/src/data/india-locations.json` is generated from [country-state-city](https://github.com/harpreetkhalsagtbit/country-state-city), which is licensed under GPL-3.0. The Inter and IBM Plex Mono fonts are licensed under the SIL Open Font License.

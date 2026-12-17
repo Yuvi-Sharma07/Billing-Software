@@ -6,11 +6,12 @@
   "scripts": {
     "start": "node --disable-warning=ExperimentalWarning server.js",
     "dev": "nodemon --exec \"node --disable-warning=ExperimentalWarning\" server.js",
+    "test": "node --disable-warning=ExperimentalWarning --test \"test/*.test.mjs\"",
     "demo": "node scripts/demo.mjs",
     "package:windows": "node scripts/package-windows.mjs"
   },
   "keywords": [],
-  "author": "",
+  "author": "Yuvraj Sharma",
   "license": "ISC",
   "type": "commonjs",
   "dependencies": {

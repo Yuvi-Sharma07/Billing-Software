@@ -4,7 +4,16 @@ import indiaLocations from '../data/india-locations.json';
 // The backend serves this app and its API from the same address, so a
 // relative URL works everywhere. (In development, Vite forwards /api to the
 // backend; see vite.config.js.)
-export const api = axios.create({ baseURL: '/api' });
+//
+// The live demo build (npm run build:demo) has no backend: its requests are
+// answered inside the browser instead (see src/demo/browser-api.js). In normal
+// builds IS_DEMO is false and the demo code is left out entirely.
+export const IS_DEMO = import.meta.env.VITE_DEMO === 'true';
+
+export const api = axios.create({
+  baseURL: '/api',
+  ...(IS_DEMO ? { adapter: (config) => import('#demo').then((m) => m.demoAdapter(config)) } : {})
+});
 
 export function errorMessage(err, fallback = 'Something went wrong. Please try again.') {
   return err?.response?.data?.error || err?.message || fallback;
