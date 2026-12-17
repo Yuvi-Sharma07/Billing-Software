@@ -1,99 +1,133 @@
 import { useEffect, useState } from 'react';
-import axios from 'axios';
-import { IndianRupee, Users, Package, CreditCard } from 'lucide-react';
 import { Link } from 'react-router-dom';
+import { api, errorMessage, formatDay, formatMoney, formatMoneyShort, plural, todayLong } from '../lib/api';
+import { button, mono, row, table, td, th } from '../lib/styles';
+import { EmptyRow, Loading, PageHeader, SectionHeader } from '../components/ui';
 
-const API_URL = 'http://localhost:5000/api';
+const SHOWN_DEBTORS = 5;
+
+function Stat({ label, value, note, tone }) {
+  return (
+    <div className="bg-paper py-5 pr-6 pl-6">
+      <p className="text-[13px] text-muted">{label}</p>
+      <p className={`mt-2 text-[32px] leading-tight font-medium tracking-[-0.02em] tabular-nums ${tone || ''}`}>{value}</p>
+      <p className="mt-1 text-xs text-muted">{note}</p>
+    </div>
+  );
+}
+
+function owingNote(o) {
+  if (!o.unpaidInvoices) return 'Balance on account';
+  const parts = [plural(o.unpaidInvoices, 'unpaid invoice')];
+  if (o.oldestDays !== null) parts.push(o.oldestDays === 0 ? 'oldest today' : `oldest ${plural(o.oldestDays, 'day')}`);
+  return parts.join(' · ');
+}
 
 export default function Dashboard() {
-  const [data, setData] = useState({
-    revenue: 0,
-    clients: 0,
-    todayPickups: 0,
-    pendingPayments: 0,
-    recentActivity: []
-  });
-  const [loading, setLoading] = useState(true);
+  const [data, setData] = useState(null);
+  const [error, setError] = useState('');
 
   useEffect(() => {
-    axios.get(`${API_URL}/dashboard`).then(res => {
-      setData(res.data);
-      setLoading(false);
-    }).catch(err => {
-      console.error(err);
-      setLoading(false);
-    });
+    api.get('/dashboard')
+      .then((res) => setData(res.data))
+      .catch((err) => setError(errorMessage(err, 'Could not load the overview.')));
   }, []);
 
-  if (loading) return <div className="p-8 text-center text-gray-500">Loading Dashboard...</div>;
+  if (error) return <p className="py-16 text-center text-owe">{error}</p>;
+  if (!data) return <Loading />;
 
-  const stats = [
-    { label: 'Total Revenue', value: `₹${data.revenue.toLocaleString()}`, icon: IndianRupee, color: 'bg-green-50 text-green-600' },
-    { label: 'Total Clients', value: data.clients, icon: Users, color: 'bg-blue-50 text-blue-600' },
-    { label: "Today's Pickups", value: data.todayPickups, icon: Package, color: 'bg-purple-50 text-purple-600' },
-    { label: 'Pending Payments', value: `₹${data.pendingPayments.toLocaleString()}`, icon: CreditCard, color: 'bg-orange-50 text-orange-600' },
-  ];
+  const debtors = data.owing.slice(0, SHOWN_DEBTORS);
+  const others = data.owing.slice(SHOWN_DEBTORS);
+  const othersTotal = others.reduce((sum, o) => sum + o.amount, 0);
 
   return (
-    <div className="space-y-6">
-      <div className="flex justify-between items-center">
-        <h1 className="text-2xl font-bold text-gray-900">Dashboard</h1>
-        <Link to="/pickups" className="bg-blue-600 hover:bg-blue-700 text-white px-4 py-2 rounded-lg text-sm font-medium transition-colors shadow-sm">
-          + New Pickup
-        </Link>
-      </div>
+    <div className="flex flex-col gap-12 *:min-w-0">
+      <PageHeader eyebrow={todayLong()} title="Overview">
+        <Link to="/pickups" className={button.primary}>New pick-up</Link>
+      </PageHeader>
 
-      <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4">
-        {stats.map((stat, i) => {
-          const Icon = stat.icon;
-          return (
-            <div key={i} className="bg-white p-6 rounded-2xl shadow-sm border border-gray-100 flex items-center gap-4">
-              <div className={`p-3 rounded-xl ${stat.color}`}>
-                <Icon className="w-6 h-6" />
-              </div>
-              <div>
-                <p className="text-sm font-medium text-gray-500">{stat.label}</p>
-                <p className="text-2xl font-bold text-gray-900 mt-1">{stat.value}</p>
-              </div>
-            </div>
-          );
-        })}
-      </div>
+      <section
+        aria-label="Totals"
+        className="grid grid-cols-2 gap-px border-t border-b border-t-ink border-b-line bg-line lg:grid-cols-4 max-lg:[&>*:nth-child(odd)]:pl-0 lg:[&>*:first-child]:pl-0"
+      >
+        <Stat label="Billed" value={formatMoneyShort(data.revenue)} note={plural(data.invoiceCount, 'invoice')} />
+        <Stat
+          label="Outstanding"
+          value={formatMoneyShort(data.pendingPayments)}
+          note={data.owing.length ? `${plural(data.owing.length, 'client')} owe` : 'All paid up'}
+          tone={data.pendingPayments > 0 ? 'text-owe' : ''}
+        />
+        <Stat
+          label="Pick-ups today"
+          value={data.todayPickups}
+          note={data.todayUnbilled ? `${data.todayUnbilled} not yet billed` : 'None waiting to bill'}
+        />
+        <Stat
+          label="Clients"
+          value={data.clients}
+          note={data.clientsThisMonth ? `${data.clientsThisMonth} added this month` : 'None added this month'}
+        />
+      </section>
 
-      <div className="bg-white rounded-2xl shadow-sm border border-gray-100 overflow-hidden">
-        <div className="px-6 py-5 border-b border-gray-100">
-          <h2 className="text-lg font-bold text-gray-900">Recent Pickups</h2>
-        </div>
-        <div className="overflow-x-auto">
-          <table className="w-full text-left text-sm text-gray-600">
-            <thead className="bg-gray-50/50 text-gray-500 font-medium">
-              <tr>
-                <th className="px-6 py-3">Date</th>
-                <th className="px-6 py-3">C-Note Number</th>
-                <th className="px-6 py-3">Client</th>
-                <th className="px-6 py-3">Destination</th>
-                <th className="px-6 py-3 text-right">Amount</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-gray-100">
-              {data.recentActivity.length === 0 ? (
+      <div className="flex flex-wrap gap-14">
+        <section aria-labelledby="recent" className="min-w-0 flex-[2_1_520px]">
+          <SectionHeader id="recent" title="Recent pick-ups">
+            <Link to="/pickups" className="text-[13px] text-muted hover:text-ink">View all</Link>
+          </SectionHeader>
+          <div className="relative overflow-x-auto">
+            <table className={`${table} min-w-[520px]`}>
+              <thead>
                 <tr>
-                  <td colSpan="5" className="px-6 py-8 text-center text-gray-400">No recent activity</td>
+                  <th className={th}>Date</th>
+                  <th className={th}>C-Note</th>
+                  <th className={th}>Client</th>
+                  <th className={th}>To</th>
+                  <th className={`${th} text-right`}>Amount</th>
                 </tr>
-              ) : (
-                data.recentActivity.map((pickup) => (
-                  <tr key={pickup.id} className="hover:bg-gray-50/50 transition-colors">
-                    <td className="px-6 py-4">{new Date(pickup.date).toLocaleDateString()}</td>
-                    <td className="px-6 py-4 font-medium text-gray-900">{pickup.cNoteNumber}</td>
-                    <td className="px-6 py-4">{pickup.client.name}</td>
-                    <td className="px-6 py-4">{pickup.destinationCity}, {pickup.destinationState}</td>
-                    <td className="px-6 py-4 text-right font-medium text-gray-900">₹{pickup.amount}</td>
+              </thead>
+              <tbody>
+                {data.recentActivity.length === 0 ? (
+                  <EmptyRow colSpan={5}>No pick-ups yet. <Link to="/pickups" className="text-ink underline">Add the first one</Link></EmptyRow>
+                ) : data.recentActivity.map((p) => (
+                  <tr key={p.id} className={row}>
+                    <td className={`${td} whitespace-nowrap text-muted`}>{formatDay(p.date, { utc: true })}</td>
+                    <td className={`${td} ${mono}`}>{p.cNoteNumber}</td>
+                    <td className={td}>{p.client?.name}</td>
+                    <td className={`${td} text-muted`}>{p.destinationCity}, {p.destinationState}</td>
+                    <td className={`${td} text-right whitespace-nowrap`}>{formatMoney(p.amount)}</td>
                   </tr>
-                ))
-              )}
-            </tbody>
-          </table>
-        </div>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </section>
+
+        <section aria-labelledby="owed" className="min-w-0 flex-[1_1_260px]">
+          <SectionHeader id="owed" title="Who owes">
+            <Link to="/payments" className="text-[13px] text-muted hover:text-ink">Payments</Link>
+          </SectionHeader>
+          <ul className="border-t border-line">
+            {debtors.length === 0 && <li className="border-b border-line-soft py-12 text-center text-muted">Nothing owed.</li>}
+            {debtors.map((o) => (
+              <li key={o.clientId} className="flex justify-between gap-4 border-b border-line-soft py-3.5">
+                <div>
+                  <p>{o.name}</p>
+                  <p className="text-xs text-muted">{owingNote(o)}</p>
+                </div>
+                <p className="whitespace-nowrap tabular-nums">{formatMoneyShort(o.amount)}</p>
+              </li>
+            ))}
+            {others.length > 0 && (
+              <li className="flex justify-between gap-4 border-b border-line-soft py-3.5">
+                <div>
+                  <p>Others</p>
+                  <p className="text-xs text-muted">{plural(others.length, 'client')}</p>
+                </div>
+                <p className="whitespace-nowrap tabular-nums">{formatMoneyShort(othersTotal)}</p>
+              </li>
+            )}
+          </ul>
+        </section>
       </div>
     </div>
   );

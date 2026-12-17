@@ -1,224 +1,200 @@
-import { useState, useEffect } from 'react';
-import axios from 'axios';
-import { Plus, Trash2 } from 'lucide-react';
-import { Country, State } from 'country-state-city';
+import { useState, useEffect, useCallback } from 'react';
+import { api, showError, formatMoney, INDIA_STATES } from '../lib/api';
+import { button, input, row, rowAction, rowActionDanger, table, td, tdActions, th } from '../lib/styles';
+import { Checkbox, EmptyRow, Field, Loading, Modal, PageHeader, SectionHeader } from '../components/ui';
 
-const API_URL = 'http://localhost:5000/api';
+const EMPTY_FORM = { clientId: '', state: '', minWeight: '0', maxWeight: '0', pricePerKg: '0', isFlatRate: false, flatPrice: '0' };
+
+const isIndianState = (name) => INDIA_STATES.some((s) => s.name === name);
 
 export default function Rates() {
-  const [rates, setRates] = useState([]);
+  const [rates, setRates] = useState(null);
   const [clients, setClients] = useState([]);
-  const [selectedFilterClient, setSelectedFilterClient] = useState('');
-  const [showModal, setShowModal] = useState(false);
-  const [editingId, setEditingId] = useState(null);
-  
-  const [selectedCountry, setSelectedCountry] = useState('India');
-  const isIndia = selectedCountry.toLowerCase().trim() === 'india';
-  const availableStates = isIndia ? State.getStatesOfCountry('IN') : [];
-  const [selectedStateCode, setSelectedStateCode] = useState('');
-  
-  const [formData, setFormData] = useState({ clientId: '', state: '', minWeight: 0, maxWeight: 0, pricePerKg: 0, isFlatRate: false, flatPrice: 0 });
+  const [filterClient, setFilterClient] = useState('');
+  const [editing, setEditing] = useState(null); // null = closed, 'new' or a rate id
+  const [outsideIndia, setOutsideIndia] = useState(false);
+  const [formData, setFormData] = useState(EMPTY_FORM);
+
+  const fetchRates = useCallback(() => {
+    return api.get('/rates')
+      .then((res) => setRates(res.data))
+      .catch((err) => { setRates([]); showError(err, 'Could not load rates.'); });
+  }, []);
 
   useEffect(() => {
     fetchRates();
-    axios.get(`${API_URL}/clients`).then(res => setClients(res.data));
-  }, []);
+    api.get('/clients')
+      .then((res) => setClients(res.data))
+      .catch((err) => showError(err, 'Could not load clients.'));
+  }, [fetchRates]);
 
-  const fetchRates = () => axios.get(`${API_URL}/rates`).then(res => setRates(res.data));
+  const closeModal = () => {
+    setEditing(null);
+    setFormData(EMPTY_FORM);
+    setOutsideIndia(false);
+  };
+
+  const openAdd = () => {
+    setFormData({ ...EMPTY_FORM, clientId: filterClient });
+    setOutsideIndia(false);
+    setEditing('new');
+  };
+
+  const openEdit = (rate) => {
+    setFormData({
+      clientId: String(rate.clientId),
+      state: rate.state,
+      minWeight: String(rate.minWeight),
+      maxWeight: String(rate.maxWeight),
+      pricePerKg: String(rate.pricePerKg),
+      isFlatRate: rate.isFlatRate,
+      flatPrice: String(rate.flatPrice ?? 0)
+    });
+    setOutsideIndia(!isIndianState(rate.state));
+    setEditing(rate.id);
+  };
 
   const handleSubmit = (e) => {
     e.preventDefault();
-    if (!formData.clientId) return alert('Please select a client');
-    
-    const request = editingId 
-      ? axios.put(`${API_URL}/rates/${editingId}`, formData)
-      : axios.post(`${API_URL}/rates`, formData);
-
+    const request = editing === 'new'
+      ? api.post('/rates', formData)
+      : api.put(`/rates/${editing}`, formData);
     request.then(() => {
-      setShowModal(false);
-      setEditingId(null);
-      setFormData({ clientId: '', state: '', minWeight: 0, maxWeight: 0, pricePerKg: 0, isFlatRate: false, flatPrice: 0 });
-      setSelectedCountry('India');
-      setSelectedStateCode('');
+      closeModal();
       fetchRates();
-    });
+    }).catch((err) => showError(err, 'Could not save the rate.'));
   };
 
-  const handleEdit = (rate) => {
-    setFormData({
-      clientId: rate.clientId,
-      state: rate.state,
-      minWeight: rate.minWeight,
-      maxWeight: rate.maxWeight,
-      pricePerKg: rate.pricePerKg,
-      isFlatRate: rate.isFlatRate,
-      flatPrice: rate.flatPrice
-    });
-    setEditingId(rate.id);
-    
-    // Guess country/state logic based on names (simplified for edit)
-    if (availableStates.some(s => s.name === rate.state)) {
-      setSelectedCountry('India');
-      setSelectedStateCode(availableStates.find(s => s.name === rate.state).isoCode);
-    } else {
-      setSelectedCountry('Other'); // Force manual input mode
-      setSelectedStateCode('');
+  const deleteRate = (rate) => {
+    if (confirm(`Delete the ${rate.state} rate for ${rate.client?.name || 'this client'}?`)) {
+      api.delete(`/rates/${rate.id}`)
+        .then(() => fetchRates())
+        .catch((err) => showError(err, 'Could not delete the rate.'));
     }
-    
-    setShowModal(true);
   };
 
-  const deleteRate = (id) => {
-    if (confirm('Delete this rate slab?')) {
-      axios.delete(`${API_URL}/rates/${id}`).then(() => fetchRates());
-    }
-  };
+  if (!rates) return <Loading />;
+
+  const shown = rates
+    .filter((r) => !filterClient || r.clientId === Number(filterClient))
+    .sort((a, b) =>
+      (a.client?.name || '').localeCompare(b.client?.name || '') ||
+      a.state.localeCompare(b.state) ||
+      a.minWeight - b.minWeight
+    );
+
+  const set = (field) => (e) => setFormData({ ...formData, [field]: e.target.value });
 
   return (
-    <div className="space-y-6">
-      <div className="flex justify-between items-center">
-        <h1 className="text-2xl font-bold text-gray-900">Rate Management</h1>
-        <div className="flex items-center gap-4">
-          <select 
-            className="px-3 py-2 border border-gray-200 rounded-lg text-sm bg-white min-w-[200px]"
-            value={selectedFilterClient}
-            onChange={(e) => setSelectedFilterClient(e.target.value)}
-          >
-            <option value="">All Clients</option>
-            {clients.map(c => <option key={c.id} value={c.id}>{c.name}</option>)}
-          </select>
-          <button onClick={() => {
-            setEditingId(null);
-            setFormData({ clientId: '', state: '', minWeight: 0, maxWeight: 0, pricePerKg: 0, isFlatRate: false, flatPrice: 0 });
-            setSelectedCountry('India');
-            setSelectedStateCode('');
-            setShowModal(true);
-          }} className="flex items-center gap-2 bg-blue-600 hover:bg-blue-700 text-white px-4 py-2 rounded-lg text-sm font-medium transition-colors shadow-sm">
-            <Plus className="w-4 h-4" /> Add Rate Slab
-          </button>
-        </div>
-      </div>
+    <div className="flex flex-col gap-10 *:min-w-0">
+      <PageHeader title="Rates">
+        <button type="button" onClick={openAdd} className={button.primary}>Add rate</button>
+      </PageHeader>
 
-      <div className="bg-white rounded-2xl shadow-sm border border-gray-100 overflow-hidden">
-        <div className="overflow-x-auto">
-          <table className="w-full text-left text-sm text-gray-600">
-            <thead className="bg-gray-50 text-gray-500 font-medium">
+      <section aria-labelledby="list">
+        <SectionHeader id="list" title="Rate card" count={shown.length} rule>
+          <label className="w-full sm:w-60">
+            <span className="sr-only">Show rates for</span>
+            <select className={input} value={filterClient} onChange={(e) => setFilterClient(e.target.value)}>
+              <option value="">All clients</option>
+              {clients.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
+            </select>
+          </label>
+        </SectionHeader>
+        <div className="relative overflow-x-auto">
+          <table className={`${table} min-w-[640px]`}>
+            <thead>
               <tr>
-                <th className="px-6 py-3">Client</th>
-                <th className="px-6 py-3">State/Region</th>
-                <th className="px-6 py-3">Type</th>
-                <th className="px-6 py-3">Weight Range (kg)</th>
-                <th className="px-6 py-3">Price/Rate</th>
-                <th className="px-6 py-3 text-right">Actions</th>
+                <th className={th}>Client</th>
+                <th className={th}>Destination</th>
+                <th className={th}>Weight</th>
+                <th className={`${th} text-right`}>Price</th>
+                <th className={th}><span className="sr-only">Actions</span></th>
               </tr>
             </thead>
-            <tbody className="divide-y divide-gray-100">
-              {rates
-                .filter(rate => !selectedFilterClient || rate.clientId === parseInt(selectedFilterClient))
-                .map((rate) => (
-                <tr key={rate.id} className="hover:bg-gray-50/50">
-                  <td className="px-6 py-4 font-medium text-gray-900">{rate.client?.name || 'Unknown'}</td>
-                  <td className="px-6 py-4 font-medium text-gray-900">{rate.state}</td>
-                  <td className="px-6 py-4">
-                    <span className={`px-2 py-1 rounded text-xs font-medium ${rate.isFlatRate ? 'bg-purple-50 text-purple-600' : 'bg-blue-50 text-blue-600'}`}>
-                      {rate.isFlatRate ? 'Flat Rate' : 'Per KG'}
-                    </span>
+            <tbody>
+              {shown.length === 0 ? (
+                <EmptyRow colSpan={5}>{rates.length ? 'No rates for this client yet.' : 'No rates yet. Add one to price pick-ups automatically.'}</EmptyRow>
+              ) : shown.map((rate) => (
+                <tr key={rate.id} className={row}>
+                  <td className={td}>{rate.client?.name || 'Unknown'}</td>
+                  <td className={td}>{rate.state}</td>
+                  <td className={`${td} text-muted`}>{rate.isFlatRate ? 'Any weight' : `${rate.minWeight} – ${rate.maxWeight} kg`}</td>
+                  <td className={`${td} text-right whitespace-nowrap`}>
+                    {rate.isFlatRate ? formatMoney(rate.flatPrice) : `${formatMoney(rate.pricePerKg)} / kg`}
+                    {rate.isFlatRate && <span className="text-muted"> flat</span>}
                   </td>
-                  <td className="px-6 py-4">
-                    {rate.isFlatRate ? '-' : `${rate.minWeight} - ${rate.maxWeight} kg`}
-                  </td>
-                  <td className="px-6 py-4 font-medium text-gray-900">
-                    ₹{rate.isFlatRate ? rate.flatPrice : rate.pricePerKg} {rate.isFlatRate ? '' : '/ kg'}
-                  </td>
-                  <td className="px-6 py-4 text-right flex justify-end gap-2">
-                    <button onClick={() => handleEdit(rate)} className="text-blue-500 hover:text-blue-700 p-2 hover:bg-blue-50 rounded-lg transition-colors">
-                      <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M17 3a2.828 2.828 0 1 1 4 4L7.5 20.5 2 22l1.5-5.5L17 3z"></path></svg>
-                    </button>
-                    <button onClick={() => deleteRate(rate.id)} className="text-red-500 hover:text-red-700 p-2 hover:bg-red-50 rounded-lg transition-colors">
-                      <Trash2 className="w-4 h-4" />
-                    </button>
+                  <td className={tdActions}>
+                    <button type="button" onClick={() => openEdit(rate)} className={rowAction}>Edit</button>
+                    <button type="button" onClick={() => deleteRate(rate)} className={rowActionDanger}>Delete</button>
                   </td>
                 </tr>
               ))}
             </tbody>
           </table>
         </div>
-      </div>
+      </section>
 
-      {showModal && (
-        <div className="fixed inset-0 bg-black/40 backdrop-blur-sm flex items-center justify-center z-50 p-4">
-          <div className="bg-white rounded-2xl shadow-xl w-full max-w-md overflow-hidden p-6">
-            <h2 className="text-lg font-bold text-gray-900 mb-4">{editingId ? 'Edit Rate Slab' : 'Add Rate Slab'}</h2>
-            <form onSubmit={handleSubmit} className="space-y-4">
-              <div>
-                <label className="block text-sm font-medium text-gray-700 mb-1">Select Client *</label>
-                <select required className="w-full px-3 py-2 border rounded-lg" value={formData.clientId} onChange={e => setFormData({...formData, clientId: e.target.value})}>
-                  <option value="">Select...</option>
-                  {clients.map(c => <option key={c.id} value={c.id}>{c.name}</option>)}
-                </select>
-              </div>
-              <div className="grid grid-cols-2 gap-4">
-                <div>
-                  <label className="block text-sm font-medium text-gray-700 mb-1">Country</label>
-                  <input required type="text" className="w-full px-3 py-2 border rounded-lg" value={selectedCountry} onChange={e => {
-                    setSelectedCountry(e.target.value);
-                    setSelectedStateCode('');
-                    setFormData(prev => ({ ...prev, state: '' }));
-                  }} />
-                </div>
-                <div>
-                  <label className="block text-sm font-medium text-gray-700 mb-1">State / Region *</label>
-                  {isIndia ? (
-                    <select required className="w-full px-3 py-2 border rounded-lg" value={selectedStateCode} onChange={e => {
-                      const code = e.target.value;
-                      setSelectedStateCode(code);
-                      const stateObj = availableStates.find(s => s.isoCode === code);
-                      setFormData(prev => ({ ...prev, state: stateObj ? stateObj.name : '' }));
-                    }}>
-                      <option value="">Select State...</option>
-                      {availableStates.map(s => <option key={s.isoCode} value={s.isoCode}>{s.name}</option>)}
-                    </select>
-                  ) : (
-                    <input required type="text" className="w-full px-3 py-2 border rounded-lg" value={formData.state} onChange={e => setFormData({...formData, state: e.target.value})} />
-                  )}
-                </div>
-              </div>
-              <div className="flex items-center gap-2 mb-2">
-                <input type="checkbox" id="flatRate" checked={formData.isFlatRate} onChange={e => setFormData({...formData, isFlatRate: e.target.checked})} />
-                <label htmlFor="flatRate" className="text-sm text-gray-700">Is Flat Rate?</label>
-              </div>
+      {editing !== null && (
+        <Modal title={editing === 'new' ? 'Add rate' : 'Edit rate'} onClose={closeModal}>
+          <form onSubmit={handleSubmit} className="flex flex-col gap-5">
+            <Field label="Client">
+              <select required className={input} value={formData.clientId} onChange={set('clientId')}>
+                <option value="">Choose a client</option>
+                {clients.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
+              </select>
+            </Field>
 
-              {!formData.isFlatRate ? (
-                <>
-                  <div className="grid grid-cols-2 gap-4">
-                    <div>
-                      <label className="block text-sm font-medium text-gray-700 mb-1">Min Wt (kg)</label>
-                      <input type="number" step="0.1" className="w-full px-3 py-2 border rounded-lg" value={formData.minWeight} onChange={e => setFormData({...formData, minWeight: parseFloat(e.target.value)})} />
-                    </div>
-                    <div>
-                      <label className="block text-sm font-medium text-gray-700 mb-1">Max Wt (kg)</label>
-                      <input type="number" step="0.1" className="w-full px-3 py-2 border rounded-lg" value={formData.maxWeight} onChange={e => setFormData({...formData, maxWeight: parseFloat(e.target.value)})} />
-                    </div>
-                  </div>
-                  <div>
-                    <label className="block text-sm font-medium text-gray-700 mb-1">Price per KG (₹)</label>
-                    <input type="number" className="w-full px-3 py-2 border rounded-lg" value={formData.pricePerKg} onChange={e => setFormData({...formData, pricePerKg: parseFloat(e.target.value)})} />
-                  </div>
-                </>
-              ) : (
-                <div>
-                  <label className="block text-sm font-medium text-gray-700 mb-1">Flat Price (₹)</label>
-                  <input type="number" className="w-full px-3 py-2 border rounded-lg" value={formData.flatPrice} onChange={e => setFormData({...formData, flatPrice: parseFloat(e.target.value)})} />
-                </div>
-              )}
+            <div className="flex flex-col gap-1">
+              <Field label="State">
+                {outsideIndia ? (
+                  <input required type="text" placeholder="Region or country" className={input} value={formData.state} onChange={set('state')} />
+                ) : (
+                  <select required className={input} value={formData.state} onChange={set('state')}>
+                    <option value="">Choose a state</option>
+                    {INDIA_STATES.map((s) => <option key={s.isoCode} value={s.name}>{s.name}</option>)}
+                  </select>
+                )}
+              </Field>
+              <Checkbox
+                label="Outside India"
+                checked={outsideIndia}
+                onChange={(on) => { setOutsideIndia(on); setFormData({ ...formData, state: '' }); }}
+              />
+            </div>
 
-              <div className="pt-4 flex justify-end gap-3">
-                <button type="button" onClick={() => setShowModal(false)} className="px-4 py-2 text-sm font-medium text-gray-600 hover:bg-gray-100 rounded-lg">Cancel</button>
-                <button type="submit" className="px-4 py-2 text-sm text-white bg-blue-600 hover:bg-blue-700 rounded-lg">Save Rate</button>
-              </div>
-            </form>
-          </div>
-        </div>
+            <Checkbox
+              label="Same price for any weight (flat rate)"
+              checked={formData.isFlatRate}
+              onChange={(on) => setFormData({ ...formData, isFlatRate: on })}
+            />
+
+            {formData.isFlatRate ? (
+              <Field label="Flat price (₹)">
+                <input type="number" step="0.01" min="0" required className={input} value={formData.flatPrice} onChange={set('flatPrice')} />
+              </Field>
+            ) : (
+              <>
+                <div className="grid grid-cols-2 gap-4">
+                  <Field label="From (kg)">
+                    <input type="number" step="0.01" min="0" required className={input} value={formData.minWeight} onChange={set('minWeight')} />
+                  </Field>
+                  <Field label="Up to (kg)">
+                    <input type="number" step="0.01" min={formData.minWeight || 0} required className={input} value={formData.maxWeight} onChange={set('maxWeight')} />
+                  </Field>
+                </div>
+                <Field label="Price per kg (₹)">
+                  <input type="number" step="0.01" min="0" required className={input} value={formData.pricePerKg} onChange={set('pricePerKg')} />
+                </Field>
+              </>
+            )}
+
+            <div className="mt-2 flex justify-end gap-3">
+              <button type="button" onClick={closeModal} className={button.quiet}>Cancel</button>
+              <button type="submit" className={button.primary}>Save rate</button>
+            </div>
+          </form>
+        </Modal>
       )}
     </div>
   );

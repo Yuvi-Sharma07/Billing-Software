@@ -1,13 +1,15 @@
-import { BrowserRouter as Router, Routes, Route } from 'react-router-dom';
+import { lazy } from 'react';
+import { BrowserRouter as Router, Routes, Route, Link } from 'react-router-dom';
 import Layout from './components/Layout';
-import Dashboard from './pages/Dashboard';
-import Clients from './pages/Clients';
-import Rates from './pages/Rates';
-import Pickups from './pages/Pickups';
-import Invoices from './pages/Invoices';
-import InvoiceDetail from './pages/InvoiceDetail';
-import Payments from './pages/Payments';
-import Settings from './pages/Settings';
+
+const Dashboard = lazy(() => import('./pages/Dashboard'));
+const Clients = lazy(() => import('./pages/Clients'));
+const Rates = lazy(() => import('./pages/Rates'));
+const Pickups = lazy(() => import('./pages/Pickups'));
+const Invoices = lazy(() => import('./pages/Invoices'));
+const InvoiceDetail = lazy(() => import('./pages/InvoiceDetail'));
+const Payments = lazy(() => import('./pages/Payments'));
+const Settings = lazy(() => import('./pages/Settings'));
 
 function App() {
   return (
@@ -22,7 +24,15 @@ function App() {
           <Route path="invoices/:id" element={<InvoiceDetail />} />
           <Route path="payments" element={<Payments />} />
           <Route path="settings" element={<Settings />} />
-          <Route path="*" element={<div className="p-8 text-center text-gray-500">Page under construction</div>} />
+          <Route
+            path="*"
+            element={
+              <div className="flex flex-col items-center gap-3 py-24 text-center">
+                <p className="text-muted">This page doesn’t exist.</p>
+                <Link to="/" className="text-[13px] underline">Go to Overview</Link>
+              </div>
+            }
+          />
         </Route>
       </Routes>
     </Router>
