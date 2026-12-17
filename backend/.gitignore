@@ -1,8 +1,0 @@
-node_modules
-# Keep environment variables out of version control
-.env
-
-# Local data (the billing database and its backups)
-data/
-*.db
-*.db-journal

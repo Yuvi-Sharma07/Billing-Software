@@ -1,7 +1,7 @@
 import { useState, useEffect, useCallback, useRef } from 'react';
 import { Link } from 'react-router-dom';
 import { api, showError, todayISO, todayLong, formatDay, formatMoney, formatWeight, plural, INDIA_STATES } from '../lib/api';
-import { button, input, mono, row, rowAction, rowActionDanger, table, td, tdActions, th } from '../lib/styles';
+import { button, input, mono, row, table, td, th } from '../lib/styles';
 import { Checkbox, EmptyRow, Field, Loading, PageHeader, SectionHeader } from '../components/ui';
 
 const DEFAULT_WEIGHT = '0.5';
@@ -73,7 +73,7 @@ export default function Pickups() {
   const update = (changes) => {
     const next = { ...formData, ...changes };
     const price = priceFor(rates, next.clientId, next.destinationState, next.weight);
-    next.amount = price.amount === null ? '' : String(price.amount);
+    next.amount = price.amount === null ? '' : price.amount.toFixed(2);
     setFormData(next);
     setPriceNote(price.note);
   };
@@ -102,7 +102,7 @@ export default function Pickups() {
           cNoteNumber: '',
           pcs: '1',
           weight: DEFAULT_WEIGHT,
-          amount: price.amount === null ? '' : String(price.amount)
+          amount: price.amount === null ? '' : price.amount.toFixed(2)
         });
         setPriceNote(price.note);
         cNoteRef.current?.focus();
@@ -242,6 +242,15 @@ export default function Pickups() {
           </div>
 
           <button type="submit" className={button.primary}>{editingId ? 'Save changes' : 'Save and add next'}</button>
+          {editingId && (
+            <button
+              type="button"
+              onClick={() => handleDelete(pickups.find((p) => p.id === editingId))}
+              className="inline-flex h-11 items-center self-start rounded-md px-3 text-sm text-muted hover:bg-hover hover:text-owe"
+            >
+              Delete this pick-up
+            </button>
+          )}
         </form>
 
         <section aria-labelledby="list" className="min-w-0 flex-[2_1_480px]">
@@ -252,7 +261,7 @@ export default function Pickups() {
             </label>
           </SectionHeader>
           <div className="relative overflow-x-auto">
-            <table className={`${table} min-w-[620px]`}>
+            <table className={`${table} min-w-[480px]`}>
               <thead>
                 <tr>
                   <th className={th}>C-Note</th>
@@ -260,16 +269,22 @@ export default function Pickups() {
                   <th className={`${th} text-right`}>Weight</th>
                   <th className={`${th} text-right`}>Amount</th>
                   <th className={th}>Billing</th>
-                  <th className={th}><span className="sr-only">Actions</span></th>
                 </tr>
               </thead>
               <tbody>
                 {shown.length === 0 ? (
-                  <EmptyRow colSpan={6}>{pickups.length ? 'No pick-ups match your search.' : 'No pick-ups yet. Add the first one with the form.'}</EmptyRow>
+                  <EmptyRow colSpan={5}>{pickups.length ? 'No pick-ups match your search.' : 'No pick-ups yet. Add the first one with the form.'}</EmptyRow>
                 ) : shown.map((p) => (
                   <tr key={p.id} className={`${row} ${editingId === p.id ? 'bg-hover' : ''}`}>
                     <td className={td}>
-                      <p className={mono}>{p.cNoteNumber}</p>
+                      <button
+                        type="button"
+                        onClick={() => handleEdit(p)}
+                        aria-label={`Edit ${p.cNoteNumber}`}
+                        className={`${mono} -mx-1 -my-3 inline-flex min-h-11 items-center rounded px-1 underline decoration-field underline-offset-4 hover:decoration-ink`}
+                      >
+                        {p.cNoteNumber}
+                      </button>
                       <p className="text-xs text-muted">{formatDay(p.date, { utc: true })}</p>
                     </td>
                     <td className={td}>
@@ -285,10 +300,6 @@ export default function Pickups() {
                       {p.invoiceItem
                         ? <Link to={`/invoices/${p.invoiceItem.invoiceId}`} className={`${mono} text-muted hover:text-ink hover:underline`}>{p.invoiceItem.invoiceNumber}</Link>
                         : <span className="text-owe">Not billed</span>}
-                    </td>
-                    <td className={tdActions}>
-                      <button type="button" onClick={() => handleEdit(p)} className={rowAction}>Edit</button>
-                      <button type="button" onClick={() => handleDelete(p)} className={rowActionDanger}>Delete</button>
                     </td>
                   </tr>
                 ))}

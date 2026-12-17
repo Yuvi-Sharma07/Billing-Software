@@ -1,1 +1,28 @@
+# Dependencies
+node_modules/
+
+# Build output (web pages and the portable Windows package)
 dist/
+frontend/dist/
+
+# Your data: the billing database, its backups and the demo data.
+# These stay on your PC and are never pushed to GitHub.
+backend/data/
+backend/demo-data/
+backend/prisma/
+*.db
+*.db-journal
+
+# Local settings
+.env
+*.local
+
+# Logs
+*.log
+
+# Editor and system files
+.vscode/*
+!.vscode/extensions.json
+.idea/
+.DS_Store
+Thumbs.db

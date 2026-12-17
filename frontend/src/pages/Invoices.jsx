@@ -172,32 +172,34 @@ export default function Invoices() {
         </div>
 
         <div className="relative overflow-x-auto">
-          <table className={`${table} min-w-[760px]`}>
+          <table className={`${table} min-w-[600px]`}>
             <thead>
               <tr>
                 <th className={th}>Invoice</th>
                 <th className={th}>Client</th>
-                <th className={`${th} text-right`}>Pick-ups</th>
                 <th className={`${th} text-right`}>Total</th>
-                <th className={`${th} text-right`}>Received</th>
                 <th className={th}>Status</th>
                 <th className={th}><span className="sr-only">Actions</span></th>
               </tr>
             </thead>
             <tbody>
               {shown.length === 0 ? (
-                <EmptyRow colSpan={7}>{invoices.length ? 'No invoices here.' : 'No invoices yet. Bill your pick-ups with New invoice.'}</EmptyRow>
+                <EmptyRow colSpan={5}>{invoices.length ? 'No invoices here.' : 'No invoices yet. Bill your pick-ups with New invoice.'}</EmptyRow>
               ) : shown.map((inv) => (
                 <tr key={inv.id} className={row}>
                   <td className={td}>
                     <Link to={`/invoices/${inv.id}`} className={`${mono} hover:underline`}>{inv.invoiceNumber}</Link>
                     <p className="text-xs text-muted">{formatDay(inv.date)}</p>
                   </td>
-                  <td className={td}>{inv.client?.name}</td>
-                  <td className={`${td} text-right text-muted`}>{inv.pickupCount}</td>
+                  <td className={td}>
+                    <p>{inv.client?.name}</p>
+                    <p className="text-xs text-muted">{plural(inv.pickupCount, 'pick-up')}</p>
+                  </td>
                   <td className={`${td} text-right whitespace-nowrap`}>{formatMoney(inv.grandTotal)}</td>
-                  <td className={`${td} text-right whitespace-nowrap text-muted`}>{inv.received > 0 ? formatMoney(inv.received) : '—'}</td>
-                  <td className={td}><Status {...PAYMENT_STATUS[inv.status]} /></td>
+                  <td className={td}>
+                    <Status {...PAYMENT_STATUS[inv.status]} />
+                    {inv.status === 'part' && <p className="text-xs text-muted">{formatMoney(inv.received)} received</p>}
+                  </td>
                   <td className={tdActions}>
                     <button type="button" onClick={() => openEdit(inv)} className={rowAction}>Edit</button>
                     <button type="button" onClick={() => handleDelete(inv)} className={rowActionDanger}>Delete</button>
