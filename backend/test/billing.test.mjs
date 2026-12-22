@@ -1,14 +1,67 @@
-// Billing rules, run against the real API code and an in-memory database.
+// Billing rules, run against the real API code and an in-memory database,
+// once with each SQLite engine the app uses (see db.js).
 // Run with: npm test
-import { test, beforeEach } from 'node:test';
+import { describe, test, beforeEach } from 'node:test';
 import assert from 'node:assert/strict';
 import { DatabaseSync } from 'node:sqlite';
+import initSqlJs from 'sql.js/dist/sql-asm.js';
 import { createDatabase } from '../core/schema.mjs';
 import { createApi } from '../core/router.mjs';
 import { seedDemoData } from '../core/demo-data.mjs';
 
+// The plain-JavaScript build, as the app uses on Node 12 (see db.js)
+const { warn } = console;
+console.warn = () => {}; // it prints a deprecation notice on start
+const SQL = await initSqlJs();
+console.warn = warn;
+
+// Each engine gives a fresh in-memory database driver, and a save() that does
+// what saving does in the app (sql.js writes a snapshot of the database).
+const ENGINES = {
+  'node:sqlite': () => {
+    const sqlite = new DatabaseSync(':memory:');
+    return {
+      driver: {
+        exec: (sql) => sqlite.exec(sql),
+        getRaw: (sql, params = []) => sqlite.prepare(sql).get(...params),
+        allRaw: (sql, params = []) => sqlite.prepare(sql).all(...params),
+        runRaw: (sql, params = []) => sqlite.prepare(sql).run(...params)
+      },
+      save: () => {}
+    };
+  },
+  'sql.js': () => {
+    const sqlite = new SQL.Database();
+    const rows = (sql, params) => {
+      const statement = sqlite.prepare(sql);
+      try {
+        statement.bind(params);
+        const out = [];
+        while (statement.step()) out.push(statement.getAsObject());
+        return out;
+      } finally {
+        statement.free();
+      }
+    };
+    return {
+      driver: {
+        exec: (sql) => { sqlite.exec(sql); },
+        getRaw: (sql, params = []) => rows(sql, params)[0],
+        allRaw: (sql, params = []) => rows(sql, params),
+        runRaw: (sql, params = []) => {
+          sqlite.run(sql, params);
+          return { changes: sqlite.getRowsModified(), lastInsertRowid: sqlite.exec('SELECT last_insert_rowid()')[0].values[0][0] };
+        }
+      },
+      // As db.js and the live demo do: export, then make sure foreign keys are on
+      save: () => { sqlite.export(); sqlite.exec('PRAGMA foreign_keys = ON;'); }
+    };
+  }
+};
+
 const TODAY = new Date().toISOString().slice(0, 10);
 let api;
+let save;
 
 // Sends a request and returns { status, data }.
 const send = (method, url, body) => api(method, url, body);
@@ -25,14 +78,12 @@ const pickup = (cNoteNumber, clientId, amount, extra = {}) => ok('POST', '/api/p
 });
 const invoice = (clientId, items, taxRate = 18) => send('POST', '/api/invoices', { clientId, taxRate, items });
 
+for (const [engine, makeEngine] of Object.entries(ENGINES)) {
+describe(engine, () => {
 beforeEach(() => {
-  const sqlite = new DatabaseSync(':memory:');
-  api = createApi(createDatabase({
-    exec: (sql) => sqlite.exec(sql),
-    getRaw: (sql, params = []) => sqlite.prepare(sql).get(...params),
-    allRaw: (sql, params = []) => sqlite.prepare(sql).all(...params),
-    runRaw: (sql, params = []) => sqlite.prepare(sql).run(...params)
-  }));
+  const created = makeEngine();
+  api = createApi(createDatabase(created.driver));
+  save = created.save;
 });
 
 test('client codes are never reused after a delete', () => {
@@ -166,3 +217,17 @@ test('the demo data loads and adds up', async () => {
   const statuses = ok('GET', '/api/invoices').map((i) => i.status).sort();
   assert.deepEqual(statuses, ['paid', 'part', 'unpaid', 'unpaid', 'unpaid']);
 });
+
+test('deleting a client removes their records, also after saving', () => {
+  const { id } = ok('POST', '/api/clients', { name: 'A' });
+  const p = pickup('A1', id, 100);
+  invoice(id, [{ pickupId: p.id, amount: 100 }]);
+  ok('POST', '/api/payments', { clientId: id, amount: 50, mode: 'Cash', date: TODAY });
+  save();
+  ok('DELETE', `/api/clients/${id}`);
+  assert.equal(ok('GET', '/api/pickups').length, 0);
+  assert.equal(ok('GET', '/api/invoices').length, 0);
+  assert.equal(ok('GET', '/api/payments').length, 0);
+});
+});
+}
