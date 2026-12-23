@@ -61,13 +61,15 @@ cd backend
 npm run package:windows
 ```
 
-This creates the folder `dist/Billing Software` and a zip of it, `dist/Billing-Software-Windows.zip`. The folder holds the app and its own copy of Node.js.
+This creates the folder `dist/Billing Software` and a zip of it, `dist/Billing-Software-Windows.zip`. The folder holds the app and its own copies of Node.js, so it runs on **Windows 7, 8, 10 and 11**, 64-bit and 32-bit. The start file picks the right one: current Node.js on Windows 10 and 11, and Node.js 12 (the newest that runs there) on Windows 7, 8 and 32-bit Windows.
 
 - **Start**: copy the folder to the Windows PC and double-click **Start Billing Software.bat**. The app opens in the browser. Keep the black window open while you use it, and close it to stop the app.
 - **Your data** is the file `data\billing.db` inside the folder. A backup is saved each day in `data\backups\`, and the last 30 are kept.
 - **Move to another PC**: close the app and copy the whole folder. The data goes with it.
 - **Update**: copy the new version's files over the old folder. The `data` folder is never replaced.
 - **Bring data from the older version**: before the first start, put your old `dev.db` file in the `data` folder. The app picks it up automatically.
+
+The app opens in Google Chrome, Firefox or Edge if one is installed (Chrome 109 and Firefox 115, the newest for Windows 7, are enough). Internet Explorer is too old: it shows a message asking for another browser.
 
 If Windows says "Windows protected your PC", click **More info**, then **Run anyway**. To avoid this, right-click the zip before unzipping, choose **Properties**, tick **Unblock** and click **OK**.
 
@@ -116,8 +118,8 @@ Every push and pull request runs the tests, lint and both builds on GitHub ([CI]
 
 ## How it's built
 
-- **One API, two places to run it.** The billing rules live in `backend/core`. They run on the server (Express and Node's built-in SQLite) and also, unchanged, inside the browser for the live demo (SQLite compiled to WebAssembly with sql.js). The demo behaves exactly like the real app.
-- **No database server, no native add-ons.** Node's built-in `node:sqlite` means the whole app runs from a plain folder, so it could be packaged as a double-click Windows app with its own Node.js.
+- **One API, two places to run it.** The billing rules live in `backend/core`. They run on the server (Node's built-in SQLite) and also, unchanged, inside the browser for the live demo (SQLite compiled to WebAssembly with sql.js). The demo behaves exactly like the real app.
+- **No database server, no native add-ons, down to Windows 7.** The server uses only Node's own `http` module. It stores data with Node's built-in `node:sqlite` where available, and on Node 12 (the newest Node.js for Windows 7) with sql.js instead, writing the same `billing.db` file. So the whole app runs from a plain folder, packaged as a double-click Windows app with its own Node.js.
 - **Money stays consistent.** Invoices are created and changed inside database transactions. Codes and invoice numbers never repeat, payments survive deleting an invoice, and totals are recalculated when a billed pick-up changes.
 - **Local and private by design.** The server listens only on the PC itself, allows only its own pages to call the API (CORS), refuses look-alike host names, and keeps a daily backup.
 - **Small and fast.** The app downloads about 400 KB of JavaScript and CSS, 126 KB compressed (it was 8.9 MB before the Indian state and city data was cut down to what the app uses). Pages load on demand, and the fonts are bundled so it looks the same offline.
@@ -131,8 +133,8 @@ backend/
   core/schema.mjs              tables and database helpers (shared)
   core/router.mjs              runs the API without a web server (demo and tests)
   core/demo-data.mjs           sample data for both demos
-  server.js                    Express server: security, backups, serves the web pages
-  db.js                        SQLite on the PC (Node's built-in node:sqlite)
+  server.js                    the server (Node's http module): security, backups, web pages
+  db.js                        SQLite on the PC: node:sqlite, or sql.js on older Node
   test/                        npm test
   scripts/demo.mjs             npm run demo
   scripts/package-windows.mjs  npm run package:windows
@@ -148,7 +150,7 @@ docs/                          screenshots and the demo GIF for this README
 
 ## Built with
 
-React 19, Vite and Tailwind CSS 4 for the web pages. Node.js and Express 5 with Node's built-in SQLite for the backend, and sql.js (SQLite in WebAssembly) for the live demo. Tests use Node's built-in test runner. Inter and IBM Plex Mono fonts, bundled with the app.
+React 19, Vite and Tailwind CSS 4 for the web pages. Node.js with its built-in `http` module and SQLite for the backend (sql.js on older Node), and sql.js (SQLite in WebAssembly) for the live demo. Tests use Node's built-in test runner. Inter and IBM Plex Mono fonts, bundled with the app.
 
 ## Author
 

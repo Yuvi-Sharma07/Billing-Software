@@ -61,7 +61,11 @@ async function start() {
 
   const save = () => {
     try {
-      localStorage.setItem(STORAGE_KEY, toBase64(sqlite.export()));
+      const bytes = sqlite.export();
+      // Older sql.js versions reset settings when exporting: switch foreign
+      // keys back on to be safe, so deleting a client removes their records.
+      sqlite.exec('PRAGMA foreign_keys = ON;');
+      localStorage.setItem(STORAGE_KEY, toBase64(bytes));
     } catch {
       // Storage full or blocked (private window): the demo still works until the page is closed.
     }

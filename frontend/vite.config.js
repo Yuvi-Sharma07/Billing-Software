@@ -6,6 +6,11 @@ import tailwindcss from '@tailwindcss/vite'
 // https://vite.dev/config/
 export default defineConfig(({ mode }) => ({
   plugins: [react(), tailwindcss()],
+  build: {
+    // Also run on the newest browsers Windows 7 can have (Chrome 109,
+    // Edge 109, Firefox 115), since the app supports Windows 7 PCs.
+    target: ['chrome109', 'edge109', 'firefox115', 'safari15'],
+  },
   resolve: {
     alias: {
       // The live demo (npm run build:demo) answers API requests inside the
